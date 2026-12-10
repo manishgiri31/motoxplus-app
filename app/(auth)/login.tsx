@@ -13,6 +13,7 @@ import { AuthOtpStep } from '@/src/components/auth/AuthOtpStep';
 import { CountdownTimer } from '@/src/components/auth/CountdownTimer';
 import { Button } from '@/src/components/ui';
 import { colors, font, space } from '@/src/theme';
+import { HapticService } from '@/utils/haptics';
 import { logger } from '@/utils/logger';
 import { runConnectivityDiagnostics } from '@/utils/networkDiagnostics';
 import { normalizeIndianMobile } from '@/utils/phone';
@@ -53,6 +54,7 @@ function otpBody(r: Identifier) {
 // not here: this app is for approved dealers only (auth/access.ts).
 export default function LoginScreen() {
   const { login, loginWithOtp, accessDenied } = useAuth();
+  const identifierRef = useRef<TextInput>(null);
   const passwordRef = useRef<TextInput>(null);
 
   const [step, setStep] = useState<Step>('credentials');
@@ -123,7 +125,11 @@ export default function LoginScreen() {
 
   const handleSendCode = async () => {
     const r = resolveOrFlag();
-    if (!r) return;
+    if (!r) {
+      HapticService.error();
+      identifierRef.current?.focus();
+      return;
+    }
     if (await requestOtp(r)) {
       setOtp('');
       setTimerKey((k) => k + 1);
@@ -139,7 +145,12 @@ export default function LoginScreen() {
     if (status === 'loading') return;
     const r = resolveOrFlag();
     if (!password) setPasswordError('Enter your password');
-    if (!r || !password) return;
+    if (!r || !password) {
+      HapticService.error();
+      if (!r) identifierRef.current?.focus();
+      else passwordRef.current?.focus();
+      return;
+    }
 
     setStatus('loading');
     setError('');
@@ -241,6 +252,7 @@ export default function LoginScreen() {
 
       <View style={authStyles.fields}>
         <AuthField
+          ref={identifierRef}
           label="Email or mobile number"
           autoFocus
           autoCapitalize="none"

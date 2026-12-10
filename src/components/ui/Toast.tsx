@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,23 +23,25 @@ export function Toast({ message, onHide, durationMs = 2500, action, bottomOffset
   const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
+  const onHideRef = useRef(onHide);
+  onHideRef.current = onHide;
 
   useEffect(() => {
     progress.value = reduceMotion ? 1 : withTiming(1, { duration: motion.duration.fast, easing: motion.easing });
 
     const timer = setTimeout(() => {
       if (reduceMotion) {
-        onHide();
+        onHideRef.current();
       } else {
         progress.value = withTiming(0, { duration: motion.duration.fast, easing: motion.easing }, (finished) => {
-          if (finished) runOnJS(onHide)();
+          if (finished) runOnJS(onHideRef.current)();
         });
       }
     }, durationMs);
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [durationMs]);
+  }, [durationMs, message]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: progress.value,
@@ -79,6 +81,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
+    zIndex: 100,
     alignItems: 'center',
   },
   pill: {

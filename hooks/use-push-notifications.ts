@@ -15,6 +15,7 @@ const ORDER_CHANNEL_ID = 'orders';
 // is in the foreground, plus the Android channel it's delivered on. Safe to
 // call before login (e.g. from the root layout).
 export function configureNotifications() {
+  if (Platform.OS === 'web') return;
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -39,6 +40,7 @@ export function configureNotifications() {
 // unregisterPushToken() at logout — the OS gives no way to look it back up
 // otherwise.
 export async function registerPushToken(): Promise<string | null> {
+  if (Platform.OS === 'web') return null;
   try {
     const existing = await Notifications.getPermissionsAsync();
     const status = existing.granted ? existing : await Notifications.requestPermissionsAsync();

@@ -78,6 +78,7 @@ export default function CategoryProductsScreen() {
         visible={filterSheetOpen}
         categories={undefined}
         brands={productBrands}
+        baseCategorySlug={slug ?? null}
         value={filters}
         onApply={setFilters}
         onClose={() => setFilterSheetOpen(false)}

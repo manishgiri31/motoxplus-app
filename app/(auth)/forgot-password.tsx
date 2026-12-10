@@ -1,9 +1,10 @@
+import Feather from '@expo/vector-icons/Feather';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import * as ScreenCapture from 'expo-screen-capture';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { BackHandler, StyleSheet, View, type TextInput } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, View, type TextInput } from 'react-native';
 import { KeyboardAvoidingView, KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { type SharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -59,6 +60,8 @@ export default function ForgotPasswordScreen() {
   // screen leaves for login when it hides, so the flow can't be re-entered.
   const [done, setDone] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const identifierRef = useRef<TextInput>(null);
   const newPasswordRef = useRef<TextInput>(null);
   const confirmPasswordRef = useRef<TextInput>(null);
@@ -78,6 +81,7 @@ export default function ForgotPasswordScreen() {
     defaultValues: { newPassword: '', confirmPassword: '' },
   });
 
+  const otpValue = otpForm.watch('otp');
   const newPassword = resetForm.watch('newPassword');
   const confirmPassword = resetForm.watch('confirmPassword');
   const strength = getPasswordStrength(newPassword);
@@ -93,6 +97,7 @@ export default function ForgotPasswordScreen() {
         isMobile ? { mobile: trimmed, method: 'mobile' } : { email: trimmed, method: 'email' }
       );
       if (!res.userId) {
+        HapticService.error();
         setFormError("We couldn't find an account with those details.");
         return;
       }
@@ -101,6 +106,7 @@ export default function ForgotPasswordScreen() {
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
       setStep('otp');
     } catch (err) {
+      HapticService.error();
       setFormError(getErrorMessage(err));
     }
   };
@@ -174,6 +180,8 @@ export default function ForgotPasswordScreen() {
       setResetToken(res.resetToken);
       setStep('reset');
     } catch (err) {
+      otpForm.reset({ otp: '' });
+      HapticService.error();
       setFormError(getErrorMessage(err, 'Invalid or expired code'));
     }
   };
@@ -187,6 +195,7 @@ export default function ForgotPasswordScreen() {
       setDone(true);
       setToast('Password updated. Sign in with your new password.');
     } catch (err) {
+      HapticService.error();
       setFormError(getErrorMessage(err));
     }
   };
@@ -255,6 +264,7 @@ export default function ForgotPasswordScreen() {
                 label="Verify code"
                 variant="primary"
                 fullWidth
+                disabled={otpValue.length !== 6}
                 onPress={otpForm.handleSubmit(submitOtp)}
                 loading={otpForm.formState.isSubmitting}
               />
@@ -302,7 +312,7 @@ export default function ForgotPasswordScreen() {
                     ref={newPasswordRef}
                     variant="grouped"
                     label="New password"
-                    secureTextEntry
+                    secureTextEntry={!showNewPassword}
                     autoCapitalize="none"
                     autoComplete="new-password"
                     returnKeyType="next"
@@ -311,6 +321,17 @@ export default function ForgotPasswordScreen() {
                     onChangeText={field.onChange}
                     onBlur={field.onBlur}
                     invalid={!!fieldState.error}
+                    rightElement={
+                      <Pressable
+                        onPress={() => setShowNewPassword((v) => !v)}
+                        accessibilityRole="button"
+                        accessibilityLabel={showNewPassword ? 'Hide password' : 'Show password'}
+                        hitSlop={8}
+                        style={styles.eyeButton}
+                      >
+                        <Feather name={showNewPassword ? 'eye-off' : 'eye'} size={18} color={colors.ink2} />
+                      </Pressable>
+                    }
                   />
                 )}
               />
@@ -322,7 +343,7 @@ export default function ForgotPasswordScreen() {
                     ref={confirmPasswordRef}
                     variant="grouped"
                     label="Confirm new password"
-                    secureTextEntry
+                    secureTextEntry={!showConfirmPassword}
                     autoCapitalize="none"
                     autoComplete="new-password"
                     returnKeyType="go"
@@ -331,6 +352,17 @@ export default function ForgotPasswordScreen() {
                     onChangeText={field.onChange}
                     onBlur={field.onBlur}
                     invalid={!!fieldState.error || mismatch}
+                    rightElement={
+                      <Pressable
+                        onPress={() => setShowConfirmPassword((v) => !v)}
+                        accessibilityRole="button"
+                        accessibilityLabel={showConfirmPassword ? 'Hide password' : 'Show password'}
+                        hitSlop={8}
+                        style={styles.eyeButton}
+                      >
+                        <Feather name={showConfirmPassword ? 'eye-off' : 'eye'} size={18} color={colors.ink2} />
+                      </Pressable>
+                    }
                   />
                 )}
               />
@@ -394,4 +426,5 @@ const styles = StyleSheet.create({
   content: { paddingTop: ACTION_NAV_HEIGHT + space.xl, paddingBottom: space.xl, gap: space.xxl },
   form: { paddingHorizontal: screenPaddingX, gap: space.md },
   bottomBar: { paddingHorizontal: screenPaddingX, paddingTop: space.sm, paddingBottom: space.lg },
+  eyeButton: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
 });

@@ -2,7 +2,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getErrorMessage } from '@/api/errors';
@@ -17,6 +17,7 @@ import { Skeleton } from '@/src/components/ui/Skeleton';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
 import { Toast } from '@/src/components/ui/Toast';
 import { colors, font, layout, motion, screenPaddingX, sectionGap, space, textStyles } from '@/src/theme';
+import { showAlert } from '@/utils/alert';
 import { compressImage } from '@/utils/compressImage';
 import { HapticService } from '@/utils/haptics';
 
@@ -137,12 +138,12 @@ export default function DocumentsScreen() {
 
   const send = (type: DealerDocumentType, file: UploadableFile, size: number | undefined) => {
     if (!ACCEPTED_MIME.includes(file.mimeType)) {
-      Alert.alert('Unsupported file', 'Please choose a PDF, JPG or PNG file.');
+      showAlert('Unsupported file', 'Please choose a PDF, JPG or PNG file.');
       setUploadingType(null);
       return;
     }
     if (size != null && size > MAX_BYTES) {
-      Alert.alert('File too large', `That file is ${formatSize(size)}. The maximum is 10 MB.`);
+      showAlert('File too large', `That file is ${formatSize(size)}. The maximum is 10 MB.`);
       setUploadingType(null);
       return;
     }
@@ -156,7 +157,7 @@ export default function DocumentsScreen() {
         },
         onError: (err) => {
           HapticService.error();
-          Alert.alert('Upload failed', getErrorMessage(err, "We couldn't upload that file. Please try again."));
+          showAlert('Upload failed', getErrorMessage(err, "We couldn't upload that file. Please try again."));
         },
         onSettled: () => setUploadingType(null),
       }
@@ -219,7 +220,7 @@ export default function DocumentsScreen() {
       const { signedUrl } = await documentService.signedUrl(doc.id);
       await WebBrowser.openBrowserAsync(signedUrl);
     } catch (err) {
-      Alert.alert("Couldn't open document", getErrorMessage(err, 'Please try again.'));
+      showAlert("Couldn't open document", getErrorMessage(err, 'Please try again.'));
     } finally {
       setViewingId(null);
     }

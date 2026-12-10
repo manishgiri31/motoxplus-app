@@ -260,25 +260,46 @@ export default function SearchScreen() {
         <>
           {!settling && (results.length > 0 || hasActiveFilters) && (
             <View style={styles.filterRow}>
-              <Pressable
-                onPress={() => {
-                  HapticService.light();
-                  setFilterSheetOpen(true);
-                }}
-                hitSlop={{ top: 4, bottom: 4 }}
-                style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}
-                accessibilityRole="button"
-                accessibilityLabel={`Filter and sort, currently ${filterCategoryLabel ? `${filterCategoryLabel}, ` : ''}${filters.brand ? `${filters.brand}, ` : ''}${filters.priceBand ? 'price filtered, ' : ''}${filters.inStockOnly ? 'in stock only, ' : ''}sorted by ${sortLabel}`}
-              >
-                <Feather name="sliders" size={16} color={hasActiveFilters ? colors.accent : colors.ink2} />
-                <Text style={styles.filterLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>
-                  {filterCategoryLabel ? `${filterCategoryLabel} · ` : ''}
-                  {filters.brand ? `${filters.brand} · ` : ''}
-                  {filters.priceBand ? 'Price · ' : ''}
-                  {filters.inStockOnly ? 'In stock · ' : ''}
-                  {sortLabel}
-                </Text>
-              </Pressable>
+              <Text style={styles.resultCount} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                {`${results.length}${resultsQuery.hasNextPage ? '+' : ''} ${results.length === 1 ? 'part' : 'parts'}`}
+              </Text>
+              <View style={styles.filterActions}>
+                {hasActiveFilters && (
+                  <Pressable
+                    onPress={() => {
+                      HapticService.light();
+                      setFilters(DEFAULT_FILTERS);
+                    }}
+                    hitSlop={{ top: 4, bottom: 4 }}
+                    style={({ pressed }) => [styles.clearFilterButton, pressed && styles.pressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear filters"
+                  >
+                    <Text style={styles.clearFilterLabel} maxFontSizeMultiplier={1.2}>
+                      Clear
+                    </Text>
+                  </Pressable>
+                )}
+                <Pressable
+                  onPress={() => {
+                    HapticService.light();
+                    setFilterSheetOpen(true);
+                  }}
+                  hitSlop={{ top: 4, bottom: 4 }}
+                  style={({ pressed }) => [styles.filterButton, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Filter and sort, currently ${filterCategoryLabel ? `${filterCategoryLabel}, ` : ''}${filters.brand ? `${filters.brand}, ` : ''}${filters.priceBand ? 'price filtered, ' : ''}${filters.inStockOnly ? 'in stock only, ' : ''}sorted by ${sortLabel}`}
+                >
+                  <Feather name="sliders" size={16} color={hasActiveFilters ? colors.accent : colors.ink2} />
+                  <Text style={styles.filterLabel} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+                    {filterCategoryLabel ? `${filterCategoryLabel} · ` : ''}
+                    {filters.brand ? `${filters.brand} · ` : ''}
+                    {filters.priceBand ? 'Price · ' : ''}
+                    {filters.inStockOnly ? 'In stock · ' : ''}
+                    {sortLabel}
+                  </Text>
+                </Pressable>
+              </View>
             </View>
           )}
           <FlatList
@@ -374,7 +395,25 @@ const styles = StyleSheet.create({
   suggestionSeparator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line, marginLeft: 76 },
 
   // Results
-  filterRow: { flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 4 },
+  filterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 4,
+  },
+  resultCount: { ...textStyles.callout, color: colors.ink2, fontVariant: ['tabular-nums'] },
+  filterActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  clearFilterButton: {
+    height: 36,
+    paddingHorizontal: 12,
+    borderRadius: radii.pill,
+    justifyContent: 'center',
+    backgroundColor: colors.bgAlt,
+  },
+  clearFilterLabel: { ...font(600), fontSize: 13, lineHeight: 18, color: colors.link },
   filterButton: {
     flexShrink: 1,
     flexDirection: 'row',

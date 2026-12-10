@@ -208,6 +208,7 @@ export default function RegisterScreen() {
       });
       const res = isAxiosError<ApiErrorBody>(err) ? err.response : undefined;
       if (!res) {
+        HapticService.error();
         setFormError(getErrorMessage(err));
         return;
       }
@@ -240,6 +241,7 @@ export default function RegisterScreen() {
       HapticService.success();
       setPhase('verified');
     } catch (err) {
+      setOtp('');
       setVerifyError(getErrorMessage(err, 'Verification failed'));
       HapticService.error();
     } finally {
@@ -491,10 +493,12 @@ export default function RegisterScreen() {
                 mono
                 autoComplete="off"
                 keyboardType="number-pad"
+                returnKeyType="next"
                 maxLength={12}
                 placeholder="12 digits"
                 value={b.aadhaarNumber}
                 error={errors.aadhaarNumber}
+                onSubmitEditing={() => fieldRefs.current.address?.focus()}
                 onChangeText={(t) => setBField('aadhaarNumber', t.replace(/\D/g, ''))}
               />
               <Text style={authStyles.note} maxFontSizeMultiplier={1.2}>
@@ -585,6 +589,7 @@ export default function RegisterScreen() {
         onSelect={(next) => {
           setBField('state', next);
           setStatePicker(false);
+          requestAnimationFrame(() => fieldRefs.current.city?.focus());
         }}
       />
     </AuthScreen>

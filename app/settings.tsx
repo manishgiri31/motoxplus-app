@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getErrorMessage } from '@/api/errors';
@@ -9,6 +9,7 @@ import { useAuth } from '@/auth/useAuth';
 import { PasswordConfirmSheet } from '@/src/components/account/PasswordConfirmSheet';
 import { GroupedList, ListRow } from '@/src/components/ui/GroupedList';
 import { colors, screenPaddingX, sectionGap, space } from '@/src/theme';
+import { confirmAction } from '@/utils/alert';
 
 // The app is light-only (app.json's userInterfaceStyle), so there is no
 // Appearance picker here.
@@ -20,30 +21,28 @@ export default function SettingsScreen() {
   const [deleting, setDeleting] = useState(false);
 
   const confirmDeleteAccount = () => {
-    Alert.alert(
-      'Delete account',
-      'This permanently deletes your dealer account, orders, and invoices. This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Continue',
-          style: 'destructive',
-          onPress: () => {
-            setPassword('');
-            setDeleteError(null);
-            setConfirmVisible(true);
-          },
-        },
-      ]
-    );
+    confirmAction({
+      title: 'Delete account',
+      message: 'This permanently deletes your dealer account, orders, and invoices. This cannot be undone.',
+      confirmLabel: 'Continue',
+      destructive: true,
+      onConfirm: () => {
+        setPassword('');
+        setDeleteError(null);
+        setConfirmVisible(true);
+      },
+    });
   };
 
   // Same confirmation as the Sign out row on the Account tab.
   const confirmLogout = () => {
-    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => logout() },
-    ]);
+    confirmAction({
+      title: 'Sign out',
+      message: 'Are you sure you want to sign out?',
+      confirmLabel: 'Sign out',
+      destructive: true,
+      onConfirm: () => logout(),
+    });
   };
 
   const closeConfirm = () => {

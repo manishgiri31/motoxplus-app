@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import type { ComponentType } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { DealerProfileCard } from '@/src/components/account/DealerProfileCard';
 import { GroupedList, ListRow } from '@/src/components/ui/GroupedList';
 import { CompactTitleBar, LargeTitleHeader, useLargeTitleScroll } from '@/src/components/ui/LargeTitleHeader';
 import { colors, radii, screenPaddingX, sectionGap, space, textStyles } from '@/src/theme';
+import { confirmAction } from '@/utils/alert';
 import { HapticService } from '@/utils/haptics';
 
 const LEGAL_LINE = `© ${new Date().getFullYear()} MotoXPlus. All rights reserved.`;
@@ -48,17 +49,23 @@ export default function AccountScreen() {
   const { data: dealerAccount } = useDealerAccount();
 
   const confirmLogout = () => {
-    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => logout() },
-    ]);
+    confirmAction({
+      title: 'Sign out',
+      message: 'Are you sure you want to sign out?',
+      confirmLabel: 'Sign out',
+      destructive: true,
+      onConfirm: () => logout(),
+    });
   };
 
   const confirmLogoutAll = () => {
-    Alert.alert('Sign out everywhere', 'This will end all active sessions on every device.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out everywhere', style: 'destructive', onPress: () => logoutAllDevices() },
-    ]);
+    confirmAction({
+      title: 'Sign out everywhere',
+      message: 'This will end all active sessions on every device.',
+      confirmLabel: 'Sign out everywhere',
+      destructive: true,
+      onConfirm: () => logoutAllDevices(),
+    });
   };
 
   return (

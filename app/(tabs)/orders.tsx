@@ -48,7 +48,8 @@ const EMPTY_COPY: Record<Exclude<Filter, 'all'>, string> = {
 const MIN_FILTERED_ROWS = 6;
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
@@ -57,6 +58,7 @@ const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
   const itemsLabel = `${count} ${count === 1 ? 'item' : 'items'}`;
   const date = formatDate(order.createdAt);
   const status = orderStatusLabel[order.status];
+  const paymentDue = order.paymentType !== 'COD' && order.status === 'PENDING' && order.amountDue > 0;
 
   // Lead with what was bought, like a marketplace order list: the first part's
   // photo and name, "+ N more" for the rest.
@@ -94,9 +96,16 @@ const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
         </View>
       </View>
       <View style={styles.bottomRow}>
-        <Text style={styles.total} maxFontSizeMultiplier={1.2}>
-          {formatCurrency(order.grandTotal)}
-        </Text>
+        <View style={styles.bottomLeft}>
+          <Text style={styles.total} maxFontSizeMultiplier={1.2}>
+            {formatCurrency(order.grandTotal)}
+          </Text>
+          {paymentDue && (
+            <Text style={styles.paymentDue} maxFontSizeMultiplier={1.2}>
+              {`Pay ${formatCurrency(order.amountDue)}`}
+            </Text>
+          )}
+        </View>
         <Feather name="chevron-right" size={18} color={colors.ink3} />
       </View>
     </Pressable>
@@ -308,8 +317,10 @@ const styles = StyleSheet.create({
   thumb: { width: 56, height: 56, borderRadius: radii.sm, backgroundColor: colors.white },
   productText: { flex: 1, gap: 2 },
   productName: { ...font(500), fontSize: 15, lineHeight: 20, color: colors.ink },
-  bottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  bottomRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  bottomLeft: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm, flexWrap: 'wrap' },
   meta: { ...font(400), fontSize: 14, lineHeight: 20, color: colors.ink2 },
+  paymentDue: { ...font(600), fontSize: 13, lineHeight: 18, color: colors.warning, fontVariant: ['tabular-nums'] },
   total: {
     ...font(600),
     fontSize: 17,

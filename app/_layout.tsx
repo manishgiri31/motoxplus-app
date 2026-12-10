@@ -86,6 +86,7 @@ function RootNavigator() {
     // here rather than after login (registerPushToken, in AuthProvider, is
     // the part gated on being logged in).
     configureNotifications();
+    if (Platform.OS === 'web') return;
 
     // Tapping a push (background or killed-state) always has to at least
     // attempt this navigation — if the dealer isn't authenticated,

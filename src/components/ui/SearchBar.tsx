@@ -9,7 +9,7 @@ import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { colors, font, layout, motion, radii, textStyles } from '@/src/theme';
 
 export interface SearchBarProps
-  extends Pick<TextInputProps, 'autoCapitalize' | 'autoCorrect' | 'autoFocus' | 'returnKeyType' | 'onSubmitEditing'> {
+  extends Pick<TextInputProps, 'autoCapitalize' | 'autoCorrect' | 'autoFocus' | 'maxLength' | 'returnKeyType' | 'onSubmitEditing'> {
   value: string;
   onChangeText: (text: string) => void;
   placeholder?: string;
@@ -60,7 +60,14 @@ export function SearchBar({
 
   return (
     <View style={[styles.row, style]}>
-      <Animated.View style={[styles.field, onAccent && styles.fieldOnAccent, fieldStyle]}>
+      <Animated.View
+        style={[
+          styles.field,
+          onAccent && styles.fieldOnAccent,
+          focused && (onAccent ? styles.fieldFocusedOnAccent : styles.fieldFocused),
+          fieldStyle,
+        ]}
+      >
         <Search size={iconSizes.inline} color={onAccent ? colors.ink2 : colors.ink3} />
         <TextInput
           ref={inputRef}
@@ -71,6 +78,7 @@ export function SearchBar({
           placeholder={placeholder}
           placeholderTextColor={colors.ink3}
           style={styles.input}
+          maxLength={100}
           maxFontSizeMultiplier={1.2}
           clearButtonMode="never"
           returnKeyType="search"
@@ -133,9 +141,13 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     borderRadius: radii.input,
+    borderWidth: 1,
+    borderColor: 'transparent',
     backgroundColor: colors.lineSoft,
   },
   fieldOnAccent: { backgroundColor: colors.white },
+  fieldFocused: { borderColor: colors.accent, backgroundColor: colors.white, boxShadow: `0 0 0 3px ${colors.focusRing}` },
+  fieldFocusedOnAccent: { borderColor: colors.ink, boxShadow: '0 0 0 3px rgba(255,255,255,0.35)' },
   input: { flex: 1, height: '100%', padding: 0, ...textStyles.body },
   clear: { alignItems: 'center', justifyContent: 'center' },
   cancel: { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },

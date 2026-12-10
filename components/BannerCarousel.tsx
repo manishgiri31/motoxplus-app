@@ -26,9 +26,10 @@ export interface BannerSlide {
   onPress?: () => void;
 }
 
-// Promo carousel: one 18pt-radius dark card per page, page dots below. It
-// advances every 5s, pauses while a finger is on it (the 5s window restarts on
-// release), and does not auto-advance at all when Reduce Motion is on.
+// Promo carousel: one 18pt-radius dark card per page, tappable page dots
+// below. Advances every 5s, pauses while a finger or pointer hover is on it
+// (the 5s window restarts on release), and does not auto-advance when Reduce
+// Motion is on.
 export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
   const reduceMotion = useReduceMotion();
   const count = slides.length;
@@ -36,14 +37,14 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
   const [pageWidth, setPageWidth] = useState(0);
   const [active, setActive] = useState(0);
   const activeRef = useRef(0);
-  const touching = useRef(false);
+  const paused = useRef(false);
   // Bumped whenever the user lets go, which rebuilds the timer.
   const [restart, setRestart] = useState(0);
 
   useEffect(() => {
     if (reduceMotion || count < 2 || pageWidth === 0) return;
     const timer = setInterval(() => {
-      if (touching.current) return;
+      if (paused.current) return;
       const next = (activeRef.current + 1) % count;
       activeRef.current = next;
       setActive(next);
@@ -59,12 +60,23 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
   const onSettle = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (pageWidth === 0) return;
     const index = Math.min(count - 1, Math.max(0, Math.round(e.nativeEvent.contentOffset.x / pageWidth)));
-    activeRef.current = index;
-    setActive(index);
+    if (index !== activeRef.current) {
+      activeRef.current = index;
+      setActive(index);
+    }
+  };
+
+  const goToSlide = (index: number) => {
+    if (pageWidth === 0) return;
+    const clamped = Math.min(count - 1, Math.max(0, index));
+    activeRef.current = clamped;
+    setActive(clamped);
+    scrollRef.current?.scrollTo({ x: clamped * pageWidth, animated: true });
+    setRestart((n) => n + 1);
   };
 
   const release = () => {
-    touching.current = false;
+    paused.current = false;
     setRestart((n) => n + 1);
   };
 
@@ -76,10 +88,11 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onTouchStart={() => {
-          touching.current = true;
+          paused.current = true;
         }}
         onTouchEnd={release}
         onTouchCancel={release}
+        onScroll={onSettle}
         onMomentumScrollEnd={onSettle}
         scrollEventThrottle={16}
       >
@@ -87,6 +100,10 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
           <View key={slide.id} style={{ width: pageWidth || '100%', paddingHorizontal: screenPaddingX }}>
             <Pressable
               onPress={slide.onPress}
+              onHoverIn={() => {
+                paused.current = true;
+              }}
+              onHoverOut={release}
               disabled={!slide.onPress}
               style={({ pressed }) => [styles.card, slide.tone === 'brand' && styles.cardBrand, pressed && styles.pressed]}
               accessibilityRole={slide.onPress ? 'button' : undefined}
@@ -111,9 +128,19 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
       </ScrollView>
 
       {count > 1 && (
-        <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={styles.dots} accessibilityRole="tablist">
           {slides.map((slide, i) => (
-            <View key={slide.id} style={[styles.dot, i === active && styles.dotActive]} />
+            <Pressable
+              key={slide.id}
+              onPress={() => goToSlide(i)}
+              hitSlop={8}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: i === active }}
+              accessibilityLabel={`Slide ${i + 1} of ${count}: ${slide.eyebrow}`}
+              style={styles.dotHit}
+            >
+              <View style={[styles.dot, i === active && styles.dotActive]} />
+            </Pressable>
           ))}
         </View>
       )}
@@ -122,7 +149,7 @@ export function BannerCarousel({ slides }: { slides: BannerSlide[] }) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12 },
+  wrap: { gap: 10 },
   card: {
     minHeight: 150,
     justifyContent: 'flex-end',
@@ -140,7 +167,8 @@ const styles = StyleSheet.create({
   cta: { alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 14, paddingVertical: 6, borderRadius: radii.pill, backgroundColor: colors.white },
   ctaLabel: { ...font(600), fontSize: 14, lineHeight: 18, color: colors.ink },
   ctaLabelBrand: { color: colors.accent },
-  dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  dots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  dotHit: { paddingVertical: 4, paddingHorizontal: 2 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: alpha(colors.ink, 0.2) },
-  dotActive: { backgroundColor: colors.ink },
+  dotActive: { width: 16, backgroundColor: colors.ink },
 });

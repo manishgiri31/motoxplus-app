@@ -32,6 +32,8 @@ export default function VerifyEmailScreen() {
     defaultValues: { otp: '' },
   });
 
+  const otpValue = otpForm.watch('otp');
+
   const sendCode = async () => {
     if (!user) return;
     setSending(true);
@@ -78,6 +80,8 @@ export default function VerifyEmailScreen() {
       await refreshUser();
       router.back();
     } catch (err) {
+      otpForm.reset({ otp: '' });
+      HapticService.error();
       setFormError(getErrorMessage(err, 'Invalid or expired code'));
     }
   };
@@ -95,6 +99,7 @@ export default function VerifyEmailScreen() {
           label="Verify email"
           variant="primary"
           fullWidth
+          disabled={otpValue.length !== 6}
           onPress={otpForm.handleSubmit(submitOtp)}
           loading={otpForm.formState.isSubmitting}
         />

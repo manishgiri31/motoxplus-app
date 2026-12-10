@@ -119,6 +119,19 @@ export function Sheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detent]);
 
+  // Dismiss with Escape on web for standard modal keyboard accessibility.
+  useEffect(() => {
+    if (!visible || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, onClose]);
+
   const pan = useMemo(() => {
     const timing = { duration: reduceMotion ? 0 : motion.duration.base, easing: motion.easing };
     return Gesture.Pan()
@@ -225,6 +238,9 @@ const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   scrim: { backgroundColor: alpha(colors.black, 0.4) },
   sheet: {
+    width: '100%',
+    maxWidth: 600,
+    alignSelf: 'center',
     backgroundColor: colors.white,
     borderTopLeftRadius: SHEET_RADIUS,
     borderTopRightRadius: SHEET_RADIUS,

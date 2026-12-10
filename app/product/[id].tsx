@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Stack, useLocalSearchParams, useNavigation, router } from 'expo-router';
-import { useEffect, useState, type ComponentType, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react';
+import { Platform, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { FadeIn, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -40,6 +40,7 @@ import {
 import { colors, font, motion, screenPaddingX, space, textStyles } from '@/src/theme';
 import { useRecentlyViewedStore } from '@/stores/recentlyViewedStore';
 import { useWishlistStore } from '@/stores/wishlistStore';
+import { showAlert } from '@/utils/alert';
 import { FREE_DELIVERY_THRESHOLD } from '@/utils/cartTotals';
 import { groupCompatibility } from '@/utils/compatibility';
 import { formatCurrency } from '@/utils/format';
@@ -131,6 +132,7 @@ export default function ProductDetailScreen() {
   const [vehiclesExpanded, setVehiclesExpanded] = useState(false);
   const [tab, setTab] = useState<Tab>('details');
   const [bottomBarHeight, setBottomBarHeight] = useState(0);
+  const initializedProductIdRef = useRef<string | null>(null);
   const heartPulse = usePulseAnimation();
 
   const scrollY = useSharedValue(0);
@@ -139,11 +141,13 @@ export default function ProductDetailScreen() {
   });
 
   useEffect(() => {
-    if (product) {
+    if (!product) return;
+    if (initializedProductIdRef.current !== product.id) {
+      initializedProductIdRef.current = product.id;
       recordView(product.id);
       setQuantity(product.moq);
-      navigation.setOptions({ title: product.name });
     }
+    navigation.setOptions({ title: product.name });
   }, [product, navigation, recordView]);
 
   // "Related products" has no backend endpoint — this is an honest, derivable
@@ -202,7 +206,7 @@ export default function ProductDetailScreen() {
           setAddedMessage(`Added ${product.name} × ${quantity} to cart`);
           setToastKey((k) => k + 1);
         },
-        onError: () => Alert.alert('Could not add to cart', 'Please try again.'),
+        onError: () => showAlert('Could not add to cart', 'Please try again.'),
         onSettled: () => setBuying(false),
       }
     );
@@ -214,10 +218,29 @@ export default function ProductDetailScreen() {
     add(() => router.push('/checkout'));
   };
 
-  const handleShare = () => {
-    Share.share({
-      message: `${product.name} — ${product.brand} (Part #${product.partNumber}) on MotoXPlus`,
-    });
+  const handleShare = async () => {
+    const message = `${product.name} — ${product.brand} (Part #${product.partNumber}) on MotoXPlus`;
+    if (Platform.OS === 'web') {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.share) {
+          await navigator.share({ title: product.name, text: message });
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(message);
+          setAddedMessage('Product details copied to clipboard');
+          setToastKey((k) => k + 1);
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+    try {
+      await Share.share({ message });
+    } catch {
+      // Dismissed or unavailable.
+    }
   };
 
   const handleToggleWishlist = () => {
@@ -402,8 +425,8 @@ export default function ProductDetailScreen() {
         title={product.name}
         onBack={goBack}
         scrollY={scrollY}
-        solidRange={[width * 0.4, width * 0.75]}
-        titleRange={[width, width + 60]}
+        solidRange={[Math.min(width, 480) * 0.4, Math.min(width, 480) * 0.75]}
+        titleRange={[Math.min(width, 480), Math.min(width, 480) + 60]}
         actions={[
           { label: 'Share product', onPress: handleShare, icon: <Feather name="share" size={20} color={colors.ink} /> },
           {
@@ -457,7 +480,7 @@ export default function ProductDetailScreen() {
           key={toastKey}
           message={addedMessage}
           onHide={() => setAddedMessage(null)}
-          action={{ label: 'View cart', onPress: () => router.push('/(tabs)/cart') }}
+          action={addedMessage.includes('cart') ? { label: 'View cart', onPress: () => router.push('/(tabs)/cart') } : undefined}
           bottomOffset={bottomBarHeight + 12}
         />
       )}

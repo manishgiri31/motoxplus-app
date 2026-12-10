@@ -115,6 +115,6 @@ const styles = StyleSheet.create({
   orderMeta: { ...textStyles.callout },
   orderRight: { alignItems: 'flex-end', gap: 4 },
   orderTotal: { ...textStyles.calloutStrong },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
-  gridCell: { width: '47.5%' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  gridCell: { width: '48%' },
 });

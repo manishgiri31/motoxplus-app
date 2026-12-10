@@ -1,5 +1,8 @@
+import { StyleSheet, View } from 'react-native';
+
 import type { Category } from '@/api/types';
-import { PRICE_BANDS, type CatalogFilters } from '@/utils/catalogFilters';
+import { space } from '@/src/theme';
+import { defaultCatalogFilters, hasCatalogFilters, PRICE_BANDS, type CatalogFilters } from '@/utils/catalogFilters';
 import { PRODUCT_SORT_OPTIONS } from '@/utils/sortProducts';
 
 import { Button } from '../ui/Button';
@@ -14,6 +17,7 @@ export interface CatalogFilterSheetProps {
   categories?: Category[];
   /** Brands in the loaded results (utils/catalogFilters.ts brandsOf). */
   brands?: string[];
+  baseCategorySlug?: string | null;
   value: CatalogFilters;
   onApply: (filters: CatalogFilters) => void;
   onClose: () => void;
@@ -21,7 +25,17 @@ export interface CatalogFilterSheetProps {
 
 // "Filter & Sort" bottom sheet. Opens at the 50% detent (drag up for 90%).
 // Every change is applied immediately; "Done" just closes the sheet.
-export function CatalogFilterSheet({ visible, categories, brands, value, onApply, onClose }: CatalogFilterSheetProps) {
+export function CatalogFilterSheet({
+  visible,
+  categories,
+  brands,
+  baseCategorySlug = null,
+  value,
+  onApply,
+  onClose,
+}: CatalogFilterSheetProps) {
+  const dirty = hasCatalogFilters(value, baseCategorySlug);
+
   return (
     <Sheet
       visible={visible}
@@ -29,7 +43,19 @@ export function CatalogFilterSheet({ visible, categories, brands, value, onApply
       title="Filter & sort"
       detents={[0.5, 0.9]}
       scrollable
-      footer={<Button label="Done" variant="primary" fullWidth onPress={onClose} />}
+      footer={
+        <View style={styles.footerRow}>
+          {dirty && (
+            <Button
+              label="Reset"
+              variant="neutral"
+              onPress={() => onApply(defaultCatalogFilters(baseCategorySlug))}
+              style={styles.resetBtn}
+            />
+          )}
+          <Button label="Done" variant="primary" onPress={onClose} style={styles.doneBtn} />
+        </View>
+      }
     >
       <GroupedList>
         <SwitchRow
@@ -89,3 +115,9 @@ export function CatalogFilterSheet({ visible, categories, brands, value, onApply
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  footerRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  resetBtn: { flex: 1 },
+  doneBtn: { flex: 2 },
+});

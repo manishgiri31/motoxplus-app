@@ -1,11 +1,12 @@
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState } from 'react-native';
+import { AppState } from 'react-native';
 
 import { authService, type LoginPayload } from '@/api/services/authService';
 import type { AuthUser, Dealer, LoginOtpPayload, LoginResponse } from '@/api/types';
 import { registerPushToken, unregisterPushToken } from '@/hooks/use-push-notifications';
+import { confirmAction } from '@/utils/alert';
 import { canAccessDealerApp, DealerAccessDeniedError } from './access';
 import { onAuthFailure, onVerificationRequired } from './authEvents';
 import { secureStorage } from './secureStorage';
@@ -106,14 +107,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       verifyPromptShownAt.current = now;
       const current = userRef.current;
       const target = current && !current.emailVerified ? '/verify-email' : '/verify-mobile';
-      Alert.alert(
-        'Verify your account',
-        'Your email and mobile number must be verified before you can add to cart or place an order.',
-        [
-          { text: 'Not now', style: 'cancel' },
-          { text: 'Verify now', onPress: () => router.push(target) },
-        ]
-      );
+      confirmAction({
+        title: 'Verify your account',
+        message: 'Your email and mobile number must be verified before you can add to cart or place an order.',
+        confirmLabel: 'Verify now',
+        cancelLabel: 'Not now',
+        onConfirm: () => router.push(target),
+      });
     });
   }, []);
 

@@ -14,7 +14,9 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', Arial, sans-serif;
 }
 
-/* Visible focus ring on every interactive element, keyboard focus only. */
+/* Visible focus ring on every interactive element, keyboard focus only.
+   Text inputs draw their own outer box focus ring in InputField / AuthField /
+   SearchBar, so suppress the inner element shadow on them to avoid a double ring. */
 :focus {
   outline: none;
 }
@@ -22,6 +24,10 @@ body {
   outline: none;
   box-shadow: 0 0 0 4px rgba(208, 31, 37, 0.25);
   border-radius: 12px;
+}
+input:focus-visible,
+textarea:focus-visible {
+  box-shadow: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

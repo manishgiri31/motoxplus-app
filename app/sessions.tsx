@@ -1,6 +1,6 @@
 import type Feather from '@expo/vector-icons/Feather';
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useRevokeSession, useSessions } from '@/api/hooks/useSessions';
@@ -9,6 +9,7 @@ import type { UserSessionInfo } from '@/api/types';
 import { ErrorState, GroupedList, ListRow, Skeleton, Toast } from '@/src/components/ui';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
 import { colors, font, layout, radii, screenPaddingX, sectionGap, space } from '@/src/theme';
+import { confirmAction, showAlert } from '@/utils/alert';
 import { formatDateTime } from '@/utils/format';
 import { HapticService } from '@/utils/haptics';
 
@@ -34,24 +35,23 @@ export default function SessionsScreen() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const confirmRevoke = (session: UserSessionInfo) => {
-    Alert.alert('Sign out this device?', 'This will immediately end that session.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Sign out',
-        style: 'destructive',
-        onPress: () => {
-          setRevokingId(session.id);
-          revokeSession.mutate(session.id, {
-            onSuccess: () => {
-              HapticService.light();
-              setToastMessage('Device signed out');
-            },
-            onError: (err) => Alert.alert('Could not sign out that device', getErrorMessage(err)),
-            onSettled: () => setRevokingId(null),
-          });
-        },
+    confirmAction({
+      title: 'Sign out this device?',
+      message: 'This will immediately end that session.',
+      confirmLabel: 'Sign out',
+      destructive: true,
+      onConfirm: () => {
+        setRevokingId(session.id);
+        revokeSession.mutate(session.id, {
+          onSuccess: () => {
+            HapticService.light();
+            setToastMessage('Device signed out');
+          },
+          onError: (err) => showAlert('Could not sign out that device', getErrorMessage(err)),
+          onSettled: () => setRevokingId(null),
+        });
       },
-    ]);
+    });
   };
 
   if (isLoading) {

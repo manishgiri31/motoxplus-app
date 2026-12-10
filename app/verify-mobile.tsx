@@ -39,6 +39,8 @@ export default function VerifyMobileScreen() {
     defaultValues: { otp: '' },
   });
 
+  const otpValue = otpForm.watch('otp');
+
   const submitMobile = async (values: MobileNumberFormValues) => {
     setFormError(null);
     try {
@@ -90,6 +92,8 @@ export default function VerifyMobileScreen() {
       await refreshUser();
       router.back();
     } catch (err) {
+      otpForm.reset({ otp: '' });
+      HapticService.error();
       setFormError(getErrorMessage(err, 'Invalid or expired code'));
     }
   };
@@ -121,6 +125,7 @@ export default function VerifyMobileScreen() {
             label="Verify mobile"
             variant="primary"
             fullWidth
+            disabled={otpValue.length !== 6}
             onPress={otpForm.handleSubmit(submitOtp)}
             loading={otpForm.formState.isSubmitting}
           />

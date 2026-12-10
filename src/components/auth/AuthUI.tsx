@@ -19,6 +19,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { evaluatePassword } from '@/auth/passwordPolicy';
+import { useFocusRing } from '@/hooks/use-focus-ring';
 import { alpha, colors, font, layout, radii, screenPaddingX, space } from '@/src/theme';
 
 /* Shared building blocks for the sign-in and sign-up screens. They mirror the
@@ -180,6 +181,7 @@ export interface SelectFieldProps {
 
 // The website's native <select>, as a field that opens a PickerSheet.
 export function SelectField({ label, value, placeholder, error, onPress }: SelectFieldProps) {
+  const focusRing = useFocusRing();
   return (
     <View>
       <View style={styles.labelRow}>
@@ -189,9 +191,17 @@ export function SelectField({ label, value, placeholder, error, onPress }: Selec
       </View>
       <Pressable
         onPress={onPress}
+        onFocus={focusRing.onFocus}
+        onBlur={focusRing.onBlur}
         accessibilityRole="button"
         accessibilityLabel={`${label}, ${value || 'not selected'}${error ? `, ${error}` : ''}`}
-        style={[styles.inputBox, styles.selectBox, { borderColor: error ? colors.red : colors.line }]}
+        style={({ pressed }) => [
+          styles.inputBox,
+          styles.selectBox,
+          { borderColor: error ? colors.red : colors.line },
+          pressed && { opacity: 0.7 },
+          focusRing.ringStyle,
+        ]}
       >
         <Text style={[styles.selectValue, !value && { color: colors.ink3 }]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
           {value || placeholder}
