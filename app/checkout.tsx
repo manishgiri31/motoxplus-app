@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import Feather from '@expo/vector-icons/Feather';
+import { useQuery } from '@tanstack/react-query';
 import { router, Stack } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState } from 'react';
@@ -13,6 +14,8 @@ import { useCart } from '@/api/hooks/useCart';
 import { useDealerSummary } from '@/api/hooks/useDealerSummary';
 import { useCreateOrder } from '@/api/hooks/useOrders';
 import { getErrorMessage } from '@/api/errors';
+import { queryKeys } from '@/api/queryKeys';
+import { shippingService } from '@/api/services/shippingService';
 import type { PaymentType, ShippingServiceabilityResponse } from '@/api/types';
 import { checkoutSchema, type CheckoutFormValues } from '@/auth/validation';
 import { useAuth } from '@/auth/useAuth';
@@ -31,15 +34,14 @@ import { LargeTitleHeader, useLargeTitleScroll } from '@/src/components/ui/Large
 import { colors, font, screenPaddingX, sectionGap, space } from '@/src/theme';
 import { webOrigin } from '@/config/env';
 import { calculateCartTotals } from '@/utils/cartTotals';
-import { formatCurrency, normalizeMobileNumber } from '@/utils/format';
+import { roundToPaise, formatCurrency, normalizeMobileNumber } from '@/utils/format';
 import { HapticService } from '@/utils/haptics';
 
-// Dealer orders are prepaid only — the backend rejects COD at creation, so
-// exactly these two Razorpay options are offered.
-type OnlinePaymentType = Exclude<PaymentType, 'COD'>;
+const PINCODE_REGEX = /^[1-9][0-9]{5}$/;
 
 export default function CheckoutScreen() {
-  const { dealer } = useAuth();
+  const { user, dealer, customer, activeMode } = useAuth();
+  const isB2B = activeMode === 'B2B';
   const { data: dealerAccount } = useDealerAccount();
   const { data: cart, isLoading: isCartLoading } = useCart();
   const { summary: dealerSummary } = useDealerSummary();
@@ -47,41 +49,21 @@ export default function CheckoutScreen() {
   const insets = useSafeAreaInsets();
   const { scrollY, onScroll } = useLargeTitleScroll();
 
-  const [paymentType, setPaymentType] = useState<OnlinePaymentType>('FULL_100');
+  const [paymentType, setPaymentType] = useState<PaymentType>('FULL_100');
   const [formError, setFormError] = useState<string | null>(null);
   const [barHeight, setBarHeight] = useState(0);
 
+  // Switching workspace changes valid payment options (B2B forbids COD; B2C forbids ADVANCE_20).
+  useEffect(() => {
+    setPaymentType((current) => {
+      if (isB2B && current === 'COD') return 'FULL_100';
+      if (!isB2B && current === 'ADVANCE_20') return 'FULL_100';
+      return current;
+    });
+  }, [isB2B]);
+
   const items = cart?.items ?? [];
-  const freeItemCount = items.filter((i) => i.isSchemeItem).reduce((sum, i) => sum + i.quantity, 0);
-
-  const totals = useMemo(() => {
-    const base = calculateCartTotals(cart?.items ?? []);
-    const amountDue = paymentType === 'ADVANCE_20' ? base.grandTotal * 0.2 : base.grandTotal;
-    return { ...base, amountDue };
-  }, [cart, paymentType]);
-
-  const advanceAmount = totals.grandTotal * 0.2;
-  const paymentOptions: { label: string; value: OnlinePaymentType; hint: string }[] = [
-    {
-      label: 'Full Payment via Razorpay',
-      value: 'FULL_100',
-      hint: 'Pay 100% now · priority dispatch',
-    },
-    {
-      label: '20% Advance via Razorpay',
-      value: 'ADVANCE_20',
-      hint: `Pay ${formatCurrency(advanceAmount)} now · remaining 80% (${formatCurrency(totals.grandTotal - advanceAmount)}) in cash on delivery · standard dispatch`,
-    },
-  ];
-
-  // Advisory only — the backend is the authority on credit and will reject
-  // the order server-side if it actually enforces the limit. This just
-  // surfaces it before the tap instead of as a surprise error after.
-  const projectedOutstanding = dealerSummary.outstandingBalance + totals.amountDue;
-  const creditWarning =
-    dealer && dealer.creditLimit > 0 && projectedOutstanding > dealer.creditLimit
-      ? `This order takes your outstanding balance to ${formatCurrency(projectedOutstanding)}, over your ${formatCurrency(dealer.creditLimit)} credit limit.`
-      : null;
+  const freeItemCount = isB2B ? items.filter((i) => i.isSchemeItem).reduce((sum, i) => sum + i.quantity, 0) : 0;
 
   const {
     control,
@@ -90,7 +72,7 @@ export default function CheckoutScreen() {
     watch,
     setValue,
     getValues,
-    formState: { isSubmitting },
+    formState: { isSubmitting, isDirty },
   } = useForm<CheckoutFormValues>({
     resolver: zodResolver(checkoutSchema),
     defaultValues: {
@@ -104,23 +86,105 @@ export default function CheckoutScreen() {
     },
   });
 
-  useEffect(() => {
-    const source = dealerAccount ?? dealer;
-    if (!source) return;
-    reset({
-      deliveryName: dealerAccount?.ownerName ?? dealer?.ownerName ?? '',
-      deliveryPhone: normalizeMobileNumber(dealerAccount?.phone ?? dealer?.phone),
-      deliveryAddress: dealerAccount?.address ?? dealer?.address ?? '',
-      deliveryCity: dealerAccount?.city ?? dealer?.city ?? '',
-      deliveryState: dealerAccount?.state ?? dealer?.state ?? '',
-      deliveryPincode: dealerAccount?.pincode ?? dealer?.pincode ?? '',
-      notes: '',
-    });
-    // Only re-run when the dealer profile identity changes, not on every refetch.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dealerAccount?.ownerName, dealer?.id]);
-
   const watchedPincode = watch('deliveryPincode');
+  const trimmedPincode = watchedPincode?.trim() ?? '';
+  const hasValidPincode = PINCODE_REGEX.test(trimmedPincode);
+  const quotePaymentKey = isB2B
+    ? paymentType === 'ADVANCE_20'
+      ? 'ADVANCE_20'
+      : 'FULL_100'
+    : paymentType === 'COD'
+      ? 'COD'
+      : 'Prepaid';
+
+  const quoteQuery = useQuery({
+    queryKey: queryKeys.shipping.quote(activeMode, trimmedPincode, quotePaymentKey),
+    queryFn: () =>
+      isB2B
+        ? shippingService.dealerShippingQuote({
+            deliveryPincode: trimmedPincode,
+            paymentType: quotePaymentKey === 'ADVANCE_20' ? 'ADVANCE_20' : 'FULL_100',
+          })
+        : shippingService.b2cCheckoutQuote({
+            deliveryPincode: trimmedPincode,
+            paymentMode: quotePaymentKey === 'COD' ? 'COD' : 'Prepaid',
+          }),
+    enabled: hasValidPincode && items.length > 0,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  const totals = useMemo(() => {
+    const base = calculateCartTotals(cart?.items ?? [], activeMode);
+    const shipping = quoteQuery.data?.shippingCost ?? base.shipping;
+    const grandTotal = roundToPaise(base.subtotal + base.gstAmount + shipping);
+    const amountDue = isB2B && paymentType === 'ADVANCE_20' ? roundToPaise(grandTotal * 0.2) : grandTotal;
+    return { ...base, shipping, grandTotal, amountDue };
+  }, [activeMode, cart, isB2B, paymentType, quoteQuery.data?.shippingCost]);
+
+  const advanceAmount = roundToPaise(totals.grandTotal * 0.2);
+  const paymentOptions: { label: string; value: PaymentType; hint: string }[] = isB2B
+    ? [
+        {
+          label: 'Full Payment via Razorpay',
+          value: 'FULL_100',
+          hint: 'Pay 100% now · priority dispatch',
+        },
+        {
+          label: '20% Advance via Razorpay',
+          value: 'ADVANCE_20',
+          hint: `Pay ${formatCurrency(advanceAmount)} now · remaining 80% (${formatCurrency(totals.grandTotal - advanceAmount)}) in cash on delivery · standard dispatch`,
+        },
+      ]
+    : [
+        {
+          label: 'Pay Online via Razorpay',
+          value: 'FULL_100',
+          hint: 'UPI, cards & netbanking · priority dispatch',
+        },
+        {
+          label: 'Cash on Delivery',
+          value: 'COD',
+          hint: 'Pay in cash when your order arrives',
+        },
+      ];
+
+  // Advisory only — B2B dealers only.
+  const projectedOutstanding = dealerSummary.outstandingBalance + totals.amountDue;
+  const creditWarning =
+    isB2B && dealer && dealer.creditLimit > 0 && projectedOutstanding > dealer.creditLimit
+      ? `This order takes your outstanding balance to ${formatCurrency(projectedOutstanding)}, over your ${formatCurrency(dealer.creditLimit)} credit limit.`
+      : null;
+
+  useEffect(() => {
+    if (isDirty) return;
+    if (isB2B) {
+      const source = dealerAccount ?? dealer;
+      if (!source) return;
+      reset({
+        deliveryName: dealerAccount?.ownerName ?? dealer?.ownerName ?? '',
+        deliveryPhone: normalizeMobileNumber(dealerAccount?.phone ?? dealer?.phone),
+        deliveryAddress: dealerAccount?.address ?? dealer?.address ?? '',
+        deliveryCity: dealerAccount?.city ?? dealer?.city ?? '',
+        deliveryState: dealerAccount?.state ?? dealer?.state ?? '',
+        deliveryPincode: dealerAccount?.pincode ?? dealer?.pincode ?? '',
+        notes: '',
+      });
+    } else {
+      if (!user && !customer) return;
+      reset({
+        deliveryName: user?.name ?? '',
+        deliveryPhone: normalizeMobileNumber(user?.mobileNumber),
+        deliveryAddress: customer?.deliveryAddress ?? '',
+        deliveryCity: customer?.deliveryCity ?? '',
+        deliveryState: customer?.deliveryState ?? '',
+        deliveryPincode: customer?.deliveryPincode ?? '',
+        notes: '',
+      });
+    }
+    // Re-run only when active mode or profile identity changes, never on refetches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeMode, dealerAccount?.ownerName, dealer?.id, customer?.id, user?.id]);
 
   const handleServiceabilityResult = (result: ShippingServiceabilityResponse | null) => {
     // Auto-fill City from the pincode lookup when the dealer hasn't typed one
@@ -136,13 +200,15 @@ export default function CheckoutScreen() {
   const onSubmit = async (values: CheckoutFormValues) => {
     setFormError(null);
     try {
-      const { order } = await createOrder.mutateAsync({ ...values, paymentType });
+      const { order, isCOD } = await createOrder.mutateAsync({ ...values, paymentType });
       HapticService.success();
 
-      // Order is PENDING until paid. Hand off
-      // to the native Razorpay checkout screen (create Razorpay order → SDK →
-      // server-side verify). See app/order/[id]/pay.tsx.
-      router.replace(`/order/${order.id}/pay`);
+      // COD B2C orders confirm immediately server-side; prepaid orders go to Razorpay.
+      if (isCOD || order.paymentType === 'COD') {
+        router.replace(`/order/${order.id}`);
+      } else {
+        router.replace(`/order/${order.id}/pay`);
+      }
     } catch (err) {
       // No HapticService.error() here: this failure already passed through
       // apiClient's response interceptor, which fires the error haptic once
@@ -235,8 +301,9 @@ export default function CheckoutScreen() {
               </GroupedList>
 
               <GroupedList header="Order summary">
-                <SummaryRow label="Subtotal" value={formatCurrency(totals.subtotal)} />
-                <SummaryRow label="GST" value={formatCurrency(totals.gstAmount)} />
+                <SummaryRow label={isB2B ? 'Subtotal' : 'Subtotal (excl. GST)'} value={formatCurrency(totals.subtotal)} />
+                <SummaryRow label={isB2B ? 'GST' : 'Included GST'} value={formatCurrency(totals.gstAmount)} />
+                {isB2B && !!dealer?.gstNumber && <SummaryRow label="Billing GSTIN" value={dealer.gstNumber} />}
                 {freeItemCount > 0 && (
                   <SummaryRow
                     label="GST Benefit"
@@ -249,7 +316,7 @@ export default function CheckoutScreen() {
                   value={totals.shipping === 0 ? 'Free' : formatCurrency(totals.shipping)}
                 />
                 <SummaryRow label="Total" value={formatCurrency(totals.grandTotal)} strong />
-                {paymentType === 'ADVANCE_20' && (
+                {isB2B && paymentType === 'ADVANCE_20' && (
                   <SummaryRow label="Due now (20%)" value={formatCurrency(totals.amountDue)} strong />
                 )}
               </GroupedList>
@@ -274,7 +341,7 @@ export default function CheckoutScreen() {
             {creditWarning && <InlineBanner title="Credit limit" message={creditWarning} />}
             {formError && <InlineBanner title="Could not place order" message={formError} />}
             <Button
-              label="Place order & pay"
+              label={paymentType === 'COD' ? 'Place COD order' : 'Place order & pay'}
               variant="primary"
               fullWidth
               onPress={handleSubmit(onSubmit, onInvalid)}

@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/useAuth';
 import { dealerStatusBadgeTone, dealerStatusLabel } from '@/constants/dealerStatus';
+import { WorkspaceSwitcher } from '@/src/components/account/WorkspaceSwitcher';
 import { Button } from '@/src/components/ui/Button';
 import { GroupedList, ListRow } from '@/src/components/ui/GroupedList';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
@@ -32,11 +33,20 @@ function FieldRow({ label, value, trailing, tabular }: { label: string; value: s
   );
 }
 
-// Read-only view of the dealer's account details, mirroring the web "Profile"
-// page. The backend has no edit endpoint (changes go through support), so this
-// links to the contact form instead of offering inline editing.
+// Read-only view of the customer / dealer account details. The backend has no
+// edit endpoint (changes go through support), so this links to /contact.
 export default function ProfileScreen() {
-  const { user, dealer } = useAuth();
+  const { user, dealer, customer, activeMode } = useAuth();
+  const showBusinessSection = !!dealer && (activeMode === 'B2B' || dealer.status !== 'ACTIVE');
+  const phone = (activeMode === 'B2B' ? dealer?.phone : undefined) ?? user?.mobileNumber ?? dealer?.phone ?? '';
+
+  const customerRows = [
+    user?.name && <FieldRow key="name" label="Full name" value={user.name} />,
+    customer?.deliveryAddress && <FieldRow key="cAddress" label="Delivery address" value={customer.deliveryAddress} />,
+    customer?.deliveryCity && <FieldRow key="cCity" label="City" value={customer.deliveryCity} />,
+    customer?.deliveryState && <FieldRow key="cState" label="State" value={customer.deliveryState} />,
+    customer?.deliveryPincode && <FieldRow key="cPincode" label="Pincode" value={customer.deliveryPincode} tabular />,
+  ].filter(Boolean);
 
   const businessRows = [
     dealer?.companyName && <FieldRow key="company" label="Company name" value={dealer.companyName} />,
@@ -46,7 +56,7 @@ export default function ProfileScreen() {
     dealer?.city && <FieldRow key="city" label="City" value={dealer.city} />,
     dealer?.state && <FieldRow key="state" label="State" value={dealer.state} />,
     dealer?.pincode && <FieldRow key="pincode" label="Pincode" value={dealer.pincode} tabular />,
-  ];
+  ].filter(Boolean);
 
   const contactRows = [
     user?.email && (
@@ -57,16 +67,16 @@ export default function ProfileScreen() {
         trailing={<StatusBadge label={user.emailVerified ? 'Verified' : 'Not verified'} tone={user.emailVerified ? 'success' : 'warning'} />}
       />
     ),
-    dealer?.phone && (
+    !!phone && (
       <FieldRow
         key="phone"
         label="Phone"
-        value={dealer.phone}
+        value={phone}
         tabular
         trailing={user && <StatusBadge label={user.mobileVerified ? 'Verified' : 'Not verified'} tone={user.mobileVerified ? 'success' : 'warning'} />}
       />
     ),
-  ];
+  ].filter(Boolean);
 
   const needsEmail = !!user && !user.emailVerified;
   const needsMobile = !!user && !user.mobileVerified;
@@ -79,13 +89,41 @@ export default function ProfileScreen() {
         keyboardShouldPersistTaps="handled"
         bottomOffset={24}
       >
-        {dealer && (
+        <WorkspaceSwitcher />
+
+        {showBusinessSection && dealer && (
           <View style={styles.status}>
-            <StatusBadge label={dealerStatusLabel[dealer.status]} tone={dealerStatusBadgeTone[dealer.status]} />
+            <StatusBadge
+              label={
+                activeMode === 'B2C'
+                  ? `Dealer application: ${dealerStatusLabel[dealer.status] ?? dealer.status}`
+                  : dealerStatusLabel[dealer.status] ?? dealer.status
+              }
+              tone={dealerStatusBadgeTone[dealer.status] ?? 'neutral'}
+            />
           </View>
         )}
 
-        <GroupedList header="Business">{businessRows}</GroupedList>
+        {activeMode === 'B2C' && customerRows.length > 0 && (
+          <GroupedList header="Personal delivery">{customerRows}</GroupedList>
+        )}
+
+        {showBusinessSection && businessRows.length > 0 && (
+          <GroupedList header={activeMode === 'B2B' ? 'Business' : 'Dealer application'}>{businessRows}</GroupedList>
+        )}
+
+        {activeMode === 'B2C' && !dealer && (
+          <GroupedList header="Wholesale account" footer="Switch between Personal (B2C) and Dealer (B2B) once your dealership is approved.">
+            <ListRow
+              label="Apply for a B2B Dealer Account"
+              value="Wholesale pricing"
+              icon="briefcase"
+              iconColor={colors.accent}
+              chevron
+              onPress={() => router.push('/dealer-apply' as Href)}
+            />
+          </GroupedList>
+        )}
 
         <GroupedList header="Contact" footer="Contact support to edit your details.">
           {contactRows}

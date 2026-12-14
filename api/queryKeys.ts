@@ -1,13 +1,29 @@
 import type { ProductListParams } from './services/productService';
 
+function normalizeProductParams(params: ProductListParams) {
+  return {
+    category: params.category ?? null,
+    search: params.search ?? null,
+    segment: params.segment ?? null,
+    brand: params.brand ?? null,
+    vehicle: params.vehicle ?? null,
+    variant: params.variant ?? null,
+    section: params.section ?? null,
+    sort: params.sort ?? 'popular',
+    page: params.page ?? null,
+    pageSize: params.pageSize ?? null,
+  } as const;
+}
+
 export const queryKeys = {
   products: {
-    list: (params: ProductListParams) => ['products', 'list', params] as const,
+    list: (params: ProductListParams) => ['products', 'list', normalizeProductParams(params)] as const,
     detail: (id: string) => ['products', 'detail', id] as const,
     search: (q: string) => ['products', 'search', q] as const,
   },
   categories: {
     list: () => ['categories', 'list'] as const,
+    partGroups: () => ['categories', 'part-groups'] as const,
   },
   cart: {
     detail: () => ['cart'] as const,
@@ -30,6 +46,8 @@ export const queryKeys = {
   },
   shipping: {
     serviceability: (pincode: string) => ['shipping', 'serviceability', pincode] as const,
+    quote: (mode: 'B2C' | 'B2B', pincode: string, paymentKey: string) =>
+      ['shipping', 'quote', mode, pincode, paymentKey] as const,
   },
   vehicles: {
     taxonomy: () => ['vehicles', 'taxonomy'] as const,

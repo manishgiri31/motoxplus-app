@@ -1,4 +1,4 @@
-import type { CartItem } from '@/api/types';
+import type { CartItem, CustomerType, Product, ProductVariant } from '@/api/types';
 
 import { roundToPaise } from './format';
 
@@ -16,10 +16,21 @@ export interface CartTotals {
   grandTotal: number;
 }
 
+export function getUnitPriceForMode(
+  product: Pick<Product, 'price' | 'mrp'>,
+  variant: Pick<ProductVariant, 'price' | 'mrp'> | null | undefined,
+  mode: CustomerType = 'B2B'
+): number {
+  if (mode === 'B2C') {
+    return variant?.mrp ?? product.mrp ?? 0;
+  }
+  return variant?.price ?? product.price;
+}
+
 /**
- * Splits a cart into the lines the dealer pays for and the free GST Benefit
- * scheme lines. Scheme items are priced and taxed separately server-side
- * (they cost the dealer nothing), so they must never reach the totals below.
+ * Splits a cart into the lines the buyer pays for and the free GST Benefit
+ * scheme lines (B2B only). Scheme items are priced and taxed separately
+ * server-side, so they must never reach the totals below.
  */
 export function splitCartItems(items: CartItem[]): { regularItems: CartItem[]; schemeItems: CartItem[] } {
   return {
@@ -30,19 +41,26 @@ export function splitCartItems(items: CartItem[]): { regularItems: CartItem[]; s
 
 /**
  * Same subtotal/GST/shipping math the cart and checkout screens both need.
- * Mirrors the server (motoxplus-web lib/pricing/compute.ts): each line's GST
- * is rounded to paise on its own and the order GST is the sum of those
- * rounded lines, so the rows shown always add up to the server's total.
+ * Mirrors the server (motoxplus-web lib/pricing/compute.ts):
+ * - B2B: unit price is ex-GST (`price`); each line adds `gstRate`% rounded to paise.
+ * - B2C: unit price is GST-inclusive retail (`mrp`); GST is reverse-computed per line.
  */
-export function calculateCartTotals(allItems: CartItem[]): CartTotals {
+export function calculateCartTotals(allItems: CartItem[], mode: CustomerType = 'B2B'): CartTotals {
   const { regularItems: items } = splitCartItems(allItems);
   let rawSubtotal = 0;
   let rawGst = 0;
   for (const item of items) {
-    const unitPrice = item.variant?.price ?? item.product.price;
-    const lineSubtotal = unitPrice * item.quantity;
-    rawSubtotal += lineSubtotal;
-    rawGst += roundToPaise((lineSubtotal * item.product.gstRate) / 100);
+    const unitPrice = getUnitPriceForMode(item.product, item.variant, mode);
+    const lineGrossOrNet = roundToPaise(unitPrice * item.quantity);
+    if (mode === 'B2C') {
+      const rate = item.product.gstRate;
+      const lineTaxable = rate > 0 ? roundToPaise(lineGrossOrNet / (1 + rate / 100)) : lineGrossOrNet;
+      rawSubtotal += lineTaxable;
+      rawGst += roundToPaise(lineGrossOrNet - lineTaxable);
+    } else {
+      rawSubtotal += lineGrossOrNet;
+      rawGst += roundToPaise((lineGrossOrNet * item.product.gstRate) / 100);
+    }
   }
   const subtotal = roundToPaise(rawSubtotal);
   const gstAmount = roundToPaise(rawGst);

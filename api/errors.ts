@@ -1,4 +1,5 @@
 import { isAxiosError } from 'axios';
+import { ZodError } from 'zod';
 
 import type { ApiErrorBody } from './types';
 
@@ -29,6 +30,9 @@ export function getErrorMessage(error: unknown, fallback = FALLBACK_MESSAGE): st
     if (error.request) {
       return 'Could not reach the server. Check your internet connection and try again.';
     }
+  }
+  if (error instanceof ZodError) {
+    return 'Received an unexpected response from the server. Please try again.';
   }
   if (error instanceof Error) return error.message;
   return fallback;

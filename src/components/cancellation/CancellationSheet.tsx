@@ -1,13 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import { isAxiosError } from 'axios';
-import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useCancellationPreview, useCancelOrder } from '@/api/hooks/useCancellation';
 import { getErrorMessage } from '@/api/errors';
 import type { CancelOrderResponse, CancelReasonCode } from '@/api/types';
-import { webOrigin } from '@/config/env';
 import { useFocusRing } from '@/hooks/use-focus-ring';
 import { Button, GroupedList, Sheet, Skeleton } from '@/src/components/ui';
 import { colors, font, radii, space, textStyles } from '@/src/theme';
@@ -38,6 +37,13 @@ export function CancellationSheet({ visible, orderId, onClose, onCancelled }: Ca
   const [reasonCode, setReasonCode] = useState<CancelReasonCode | null>(null);
   const [staleNotice, setStaleNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!visible) {
+      setReasonCode(null);
+      setStaleNotice(null);
+    }
+  }, [visible]);
+
   const data = preview.data;
   const allowed = data?.allowed === true;
 
@@ -63,7 +69,10 @@ export function CancellationSheet({ visible, orderId, onClose, onCancelled }: Ca
     );
   };
 
-  const openSupport = () => WebBrowser.openBrowserAsync(`${webOrigin}/contact`);
+  const openSupport = () => {
+    onClose();
+    router.push('/contact');
+  };
   const errorText = staleNotice ?? (cancelOrder.isError ? getErrorMessage(cancelOrder.error, 'Could not cancel this order') : null);
 
   const footer =

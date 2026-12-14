@@ -7,6 +7,7 @@ import Animated, { FadeOut } from 'react-native-reanimated';
 import { useAddToCart } from '@/api/hooks/useCart';
 import { useProduct } from '@/api/hooks/useProducts';
 import type { CartItem } from '@/api/types';
+import { useAuth } from '@/auth/useAuth';
 import { Trash2 } from '@/components/icons/Trash2';
 import { TriangleAlert } from '@/components/icons/TriangleAlert';
 import { iconSizes } from '@/components/icons/iconSizes';
@@ -15,6 +16,7 @@ import { useReduceMotion } from '@/hooks/use-reduce-motion';
 import { Button, Stepper } from '@/src/components/ui';
 import { colors, font, layout, motion, radii, screenPaddingX, space } from '@/src/theme';
 import { useWishlistStore } from '@/stores/wishlistStore';
+import { getUnitPriceForMode } from '@/utils/cartTotals';
 import { formatCurrency } from '@/utils/format';
 import { HapticService } from '@/utils/haptics';
 import { getImageSource } from '@/utils/image';
@@ -56,13 +58,15 @@ export interface CartLineProps {
 // A paid cart line: 64pt thumbnail, name / variant / price, quantity stepper
 // below. Swipe left to reveal a red Delete action.
 export const CartLine = memo(function CartLine({ item, onRemove }: CartLineProps) {
+  const { activeMode } = useAuth();
+  const isB2B = activeMode === 'B2B';
   const addToCart = useAddToCart();
   const toggleWishlist = useWishlistStore((s) => s.toggle);
   const reduceMotion = useReduceMotion();
   const swipeable = useRef<Swipeable>(null);
 
-  const unitPrice = item.variant?.price ?? item.product.price;
-  const moq = item.product.moq;
+  const unitPrice = getUnitPriceForMode(item.product, item.variant, activeMode);
+  const moq = isB2B ? Math.max(1, item.product.moq) : 1;
   const outOfStock = isOutOfStock(item.product);
   const primaryImage = useCartImage(item);
 

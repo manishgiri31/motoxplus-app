@@ -1,5 +1,6 @@
-import type { Product } from '@/api/types';
+import type { CustomerType, Product } from '@/api/types';
 
+import { getUnitPriceForMode } from './cartTotals';
 import { formatCurrency } from './format';
 import { sortProducts, type ProductSortOption } from './sortProducts';
 import { isOutOfStock } from './stock';
@@ -23,7 +24,7 @@ export const PRICE_BANDS: { id: PriceBandId; label: string; min: number; max: nu
 ];
 
 export function defaultCatalogFilters(categorySlug: string | null = null): CatalogFilters {
-  return { categorySlug, brand: null, priceBand: null, inStockOnly: false, sort: 'default' };
+  return { categorySlug, brand: null, priceBand: null, inStockOnly: false, sort: 'popular' };
 }
 
 /** True when anything other than the screen's own fixed category is applied. */
@@ -33,7 +34,7 @@ export function hasCatalogFilters(filters: CatalogFilters, baseCategorySlug: str
     !!filters.brand ||
     !!filters.priceBand ||
     filters.inStockOnly ||
-    filters.sort !== 'default'
+    filters.sort !== 'popular'
   );
 }
 
@@ -47,14 +48,19 @@ export function brandsOf(products: Product[]): string[] {
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
-export function applyCatalogFilters(products: Product[], filters: CatalogFilters): Product[] {
+export function applyCatalogFilters(
+  products: Product[],
+  filters: CatalogFilters,
+  mode: CustomerType = 'B2B'
+): Product[] {
   const band = filters.priceBand ? PRICE_BANDS.find((b) => b.id === filters.priceBand) : undefined;
   const list = products.filter((p) => {
     if (filters.categorySlug && p.category.slug !== filters.categorySlug) return false;
     if (filters.brand && p.brand?.trim() !== filters.brand) return false;
-    if (band && (p.price < band.min || p.price >= band.max)) return false;
+    const price = getUnitPriceForMode(p, p.variants?.[0] ?? null, mode);
+    if (band && (price < band.min || price >= band.max)) return false;
     if (filters.inStockOnly && isOutOfStock(p)) return false;
     return true;
   });
-  return sortProducts(list, filters.sort);
+  return sortProducts(list, filters.sort, mode);
 }

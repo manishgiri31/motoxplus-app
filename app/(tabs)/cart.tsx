@@ -45,7 +45,8 @@ type CartListLine = { kind: 'item'; item: CartItem } | { kind: 'free'; item: Car
 
 export default function CartScreen() {
   const insets = useSafeAreaInsets();
-  const { dealer } = useAuth();
+  const { dealer, activeMode } = useAuth();
+  const isB2B = activeMode === 'B2B';
   const { data: cart, isLoading, isError, error, refetch, isRefetching } = useCart();
   const { summary: dealerSummary } = useDealerSummary();
   // GST Benefit free items are shown as FREE lines, never counted as payable.
@@ -65,24 +66,23 @@ export default function CartScreen() {
   const lines = useMemo<CartListLine[]>(
     () => [
       ...items.map((item) => ({ kind: 'item' as const, item })),
-      ...schemeItems.map((item) => ({ kind: 'free' as const, item })),
+      ...(isB2B ? schemeItems.map((item) => ({ kind: 'free' as const, item })) : []),
     ],
-    [items, schemeItems]
+    [isB2B, items, schemeItems]
   );
 
-  const totals = useMemo(() => calculateCartTotals(cart?.items ?? []), [cart]);
+  const totals = useMemo(() => calculateCartTotals(cart?.items ?? [], activeMode), [cart, activeMode]);
   const taxedTotal = totals.subtotal + totals.gstAmount;
   const hasItems = items.length > 0;
-  // Dealer price vs MRP across the payable lines, for the green "You save" line.
-  const savings = useMemo(
-    () =>
-      items.reduce((sum, item) => {
-        const price = item.variant?.price ?? item.product.price;
-        const mrp = item.product.mrp;
-        return mrp != null && mrp > price ? sum + (mrp - price) * item.quantity : sum;
-      }, 0),
-    [items]
-  );
+  // Dealer price vs MRP across the payable lines (B2B only), for the green "You save" line.
+  const savings = useMemo(() => {
+    if (!isB2B) return 0;
+    return items.reduce((sum, item) => {
+      const price = item.variant?.price ?? item.product.price;
+      const mrp = item.product.mrp;
+      return mrp != null && mrp > price ? sum + (mrp - price) * item.quantity : sum;
+    }, 0);
+  }, [isB2B, items]);
 
   const onRefresh = () => {
     HapticService.light();
@@ -149,12 +149,12 @@ export default function CartScreen() {
   }
 
   const creditLine =
-    dealer && dealer.creditLimit > 0
+    isB2B && dealer && dealer.creditLimit > 0
       ? `Available credit: ${formatCurrency(Math.max(0, dealer.creditLimit - dealerSummary.outstandingBalance))}`
       : null;
   const summaryFootnote = [
     creditLine,
-    schemeItems.length > 0 ? 'Free items are not included in the total.' : null,
+    isB2B && schemeItems.length > 0 ? 'Free items are not included in the total.' : null,
     'Final total is confirmed by the server when you place the order.',
   ]
     .filter(Boolean)
@@ -201,17 +201,19 @@ export default function CartScreen() {
             />
             {hasItems && (
               <View style={styles.cards}>
-                <SchemeBenefitCard
-                  regularSubtotal={totals.subtotal}
-                  appliedSchemeId={cart?.schemeId}
-                  schemeItems={schemeItems}
-                  clearedReason={
-                    cart?.schemeCleared
-                      ? (cart.schemeClearedReason ?? 'Your GST Benefit selection was no longer valid and was removed.')
-                      : null
-                  }
-                  onNotify={setSchemeMessage}
-                />
+                {isB2B && (
+                  <SchemeBenefitCard
+                    regularSubtotal={totals.subtotal}
+                    appliedSchemeId={cart?.schemeId}
+                    schemeItems={schemeItems}
+                    clearedReason={
+                      cart?.schemeCleared
+                        ? (cart.schemeClearedReason ?? 'Your GST Benefit selection was no longer valid and was removed.')
+                        : null
+                    }
+                    onNotify={setSchemeMessage}
+                  />
+                )}
                 <FreeDeliveryCard taxedTotal={taxedTotal} />
               </View>
             )}
@@ -231,8 +233,11 @@ export default function CartScreen() {
             <View style={styles.footerBlock}>
               <View style={styles.whiteBlock}>
                 <GroupedList header="Price details" footer={summaryFootnote}>
-                  <SummaryRow label={`Price (${items.length} ${items.length === 1 ? 'item' : 'items'})`} value={formatCurrency(totals.subtotal)} />
-                  <SummaryRow label="GST" value={formatCurrency(totals.gstAmount)} />
+                  <SummaryRow
+                    label={isB2B ? `Price (${items.length} ${items.length === 1 ? 'item' : 'items'})` : `Subtotal (excl. GST · ${items.length} ${items.length === 1 ? 'item' : 'items'})`}
+                    value={formatCurrency(totals.subtotal)}
+                  />
+                  <SummaryRow label={isB2B ? 'GST' : 'Included GST'} value={formatCurrency(totals.gstAmount)} />
                   <SummaryRow
                     label="Delivery charges"
                     value={totals.shipping === 0 ? 'Free' : formatCurrency(totals.shipping)}

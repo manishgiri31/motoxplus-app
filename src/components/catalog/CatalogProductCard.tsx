@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-na
 
 import { useAuth } from '@/auth/useAuth';
 import { canAccessDealerApp } from '@/auth/access';
+import { useVehicleTaxonomy } from '@/api/hooks/useVehicles';
 import type { Product } from '@/api/types';
 import { Image } from '@/components/ui/Image';
 import { useFocusRing } from '@/hooks/use-focus-ring';
@@ -10,7 +11,8 @@ import { isFewLeft, isOutOfStock } from '@/utils/stock';
 import type { SelectedVehicle } from '@/stores/vehicleStore';
 import { getImageSource } from '@/utils/image';
 import { isCompatibleWithVehicle } from '@/utils/vehicleCompatibility';
-import { colors, font, radii } from '@/src/theme';
+import { getSegmentDefinition, inferProductSegment } from '@/utils/vehicleSegments';
+import { alpha, colors, font, radii } from '@/src/theme';
 
 import { StatusBadge } from '../ui/StatusBadge';
 import { ProductPrice } from './ProductPrice';
@@ -40,24 +42,29 @@ const NAME_LINE_HEIGHT = 20;
 // and grey pages), photo on top with a stock tag, then name, part number,
 // price with MRP and saving, and the minimum order.
 export function CatalogProductCard({ product, vehicle = null, guaranteedFit = false }: CatalogProductCardProps) {
-  const { user, dealer } = useAuth();
+  const { user, dealer, activeMode } = useAuth();
+  const taxonomyQuery = useVehicleTaxonomy();
   const focusRing = useFocusRing();
   const { fontScale } = useWindowDimensions();
   const scale = Math.min(Math.max(fontScale, 1), MAX_FONT_SCALE);
   const isDealerApproved = canAccessDealerApp(user, dealer);
+  const isB2B = activeMode === 'B2B';
   const primaryImage = product.productImages?.find((i) => i.isPrimary) ?? product.productImages?.[0];
   const fits = guaranteedFit || isCompatibleWithVehicle(product, vehicle);
   const outOfStock = isOutOfStock(product);
   const lowStock = !outOfStock && isFewLeft(product);
+  const showMoq = isB2B && product.moq > 1;
+  const inferredSegment = inferProductSegment(product, taxonomyQuery.data?.brands);
+  const segmentDef = getSegmentDefinition(inferredSegment);
 
-  const footer = fits && vehicle ? { text: 'Fits your bike', color: colors.success } : product.moq > 1 ? { text: `Min. order ${product.moq}`, color: colors.ink2 } : null;
+  const footer = fits && vehicle ? { text: 'Fits your vehicle', color: colors.success } : showMoq ? { text: `Min. order ${product.moq}`, color: colors.ink2 } : null;
 
   const label = [
     product.name,
     outOfStock ? 'Out of stock' : lowStock ? 'Few left' : null,
     `Part number ${product.partNumber}`,
-    fits && vehicle ? 'Fits your bike' : null,
-    product.moq > 1 ? `Minimum order ${product.moq}` : null,
+    fits && vehicle ? 'Fits your vehicle' : null,
+    showMoq ? `Minimum order ${product.moq}` : null,
   ]
     .filter(Boolean)
     .join(', ');
@@ -87,9 +94,32 @@ export function CatalogProductCard({ product, vehicle = null, guaranteedFit = fa
             <StatusBadge label={outOfStock ? 'Out of stock' : 'Few left'} tone={outOfStock ? 'danger' : 'warning'} />
           </View>
         )}
+        {segmentDef && (
+          <View style={styles.segmentTag} accessibilityLabel={segmentDef.label}>
+            <Text style={styles.segmentTagText} maxFontSizeMultiplier={1.1}>
+              {segmentDef.shortTag}
+            </Text>
+          </View>
+        )}
       </View>
 
       <View style={styles.body}>
+        <View style={[styles.tagRow, { height: 20 * scale }]}>
+          {!!product.brand && (
+            <View style={styles.brandChip}>
+              <Text style={styles.brandChipText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                {product.brand}
+              </Text>
+            </View>
+          )}
+          {!!product.category?.name && (
+            <View style={styles.catChip}>
+              <Text style={styles.catChipText} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+                {product.category.name}
+              </Text>
+            </View>
+          )}
+        </View>
         <Text style={[styles.name, { height: NAME_LINES * NAME_LINE_HEIGHT * scale }]} numberOfLines={NAME_LINES} maxFontSizeMultiplier={MAX_FONT_SCALE}>
           {product.name}
         </Text>
@@ -97,7 +127,7 @@ export function CatalogProductCard({ product, vehicle = null, guaranteedFit = fa
           {product.partNumber}
         </Text>
         <View style={styles.price}>
-          <ProductPrice price={product.price} mrp={product.mrp} isDealerApproved={isDealerApproved} scale={scale} />
+          <ProductPrice price={product.price} mrp={product.mrp} isDealerApproved={isDealerApproved} mode={activeMode} scale={scale} />
         </View>
         <Text
           style={[styles.footer, { height: 16 * scale }, footer && { color: footer.color }]}
@@ -125,7 +155,52 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   imageDimmed: { opacity: 0.45 },
   badge: { position: 'absolute', top: 8, left: 8 },
-  body: { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 10, gap: 2 },
+  segmentTag: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: radii.pill,
+    backgroundColor: alpha(colors.ink, 0.84),
+  },
+  segmentTagText: {
+    ...font(700),
+    fontSize: 10,
+    lineHeight: 13,
+    letterSpacing: 0.4,
+    color: colors.white,
+  },
+  body: { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 10, gap: 2 },
+  tagRow: { flexDirection: 'row', alignItems: 'center', gap: 4, overflow: 'hidden' },
+  brandChip: {
+    flexShrink: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.sm,
+    backgroundColor: colors.ink,
+  },
+  brandChipText: {
+    ...font(700),
+    fontSize: 10,
+    lineHeight: 13,
+    color: colors.white,
+  },
+  catChip: {
+    flexShrink: 1,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: radii.sm,
+    backgroundColor: colors.bgAlt,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
+  catChipText: {
+    ...font(600),
+    fontSize: 10,
+    lineHeight: 13,
+    color: colors.ink2,
+  },
   name: { ...font(400), fontSize: 15, lineHeight: NAME_LINE_HEIGHT, letterSpacing: -0.2, color: colors.ink },
   part: { ...font(400), fontSize: 12, lineHeight: 16, color: colors.ink3, fontVariant: ['tabular-nums'] },
   price: { marginTop: 4 },

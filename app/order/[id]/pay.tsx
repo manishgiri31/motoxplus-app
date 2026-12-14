@@ -1,14 +1,12 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as ScreenCapture from 'expo-screen-capture';
-import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOrder } from '@/api/hooks/useOrders';
-import { webOrigin } from '@/config/env';
 import { useRazorpayPayment, type RazorpayPhase } from '@/hooks/useRazorpayPayment';
 import { CancellationSheet } from '@/src/components/cancellation/CancellationSheet';
 import { FormSkeleton } from '@/src/components/checkout/FormSkeleton';
@@ -88,6 +86,20 @@ export default function PayScreen() {
     return () => clearTimeout(t);
   }, [phase, id]);
 
+  // If Razorpay completed on the device but our /payments/verify call failed or
+  // timed out, poll GET /orders/:id briefly (~32s) so a webhook confirmation
+  // automatically flips this screen to "Payment received".
+  useEffect(() => {
+    if (!payment.paidButUnconfirmed || !order || order.status !== 'PENDING') return;
+    let attempts = 0;
+    const timer = setInterval(() => {
+      attempts += 1;
+      refetch();
+      if (attempts >= 8) clearInterval(timer);
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [payment.paidButUnconfirmed, order, refetch]);
+
   const topInset = insets.top + TOP_BAR_HEIGHT;
 
   if (isLoading) {
@@ -161,6 +173,7 @@ export default function PayScreen() {
   // (paymentCompleted) nothing may offer another payment — see the hook.
   const retryableFailure = phase === 'failed' && !payment.paidButUnconfirmed && !payment.paymentCompleted;
   const failed = phase === 'failed' && !retryableFailure;
+  const allowAdvanceSplit = order.channel !== 'B2C' && !!order.dealerId;
   const showChooser =
     !payment.paymentCompleted && (cancelledPhase || retryableFailure || (phase === 'idle' && showMethods));
   const showProgress = busy || failed || phase === 'verified';
@@ -224,12 +237,14 @@ export default function PayScreen() {
                   amount={formatCurrency(order.grandTotal)}
                   onPress={() => payment.pay(order, 'FULL_100')}
                 />
-                <PayMethodRow
-                  label="20% Advance via Razorpay"
-                  hint={`Remaining 80% (${formatCurrency(balanceAmount)}) in cash on delivery · standard dispatch`}
-                  amount={formatCurrency(advanceAmount)}
-                  onPress={() => payment.pay(order, 'ADVANCE_20')}
-                />
+                {allowAdvanceSplit && (
+                  <PayMethodRow
+                    label="20% Advance via Razorpay"
+                    hint={`Remaining 80% (${formatCurrency(balanceAmount)}) in cash on delivery · standard dispatch`}
+                    amount={formatCurrency(advanceAmount)}
+                    onPress={() => payment.pay(order, 'ADVANCE_20')}
+                  />
+                )}
               </GroupedList>
             </>
           )}
@@ -294,7 +309,7 @@ export default function PayScreen() {
                     label="Contact support"
                     variant="primary"
                     fullWidth
-                    onPress={() => WebBrowser.openBrowserAsync(`${webOrigin}/contact`)}
+                    onPress={() => router.push('/contact')}
                   />
                   <Button
                     label="View order"
@@ -312,12 +327,14 @@ export default function PayScreen() {
                     fullWidth
                     onPress={() => payment.pay(order)}
                   />
-                  <Button
-                    label="Choose a different payment method"
-                    variant="secondary"
-                    fullWidth
-                    onPress={() => setShowMethods(true)}
-                  />
+                  {allowAdvanceSplit && (
+                    <Button
+                      label="Choose a different payment method"
+                      variant="secondary"
+                      fullWidth
+                      onPress={() => setShowMethods(true)}
+                    />
+                  )}
                   <Button
                     label="Pay later"
                     variant="link"

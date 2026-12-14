@@ -2,14 +2,12 @@
 // The response envelope is NOT uniform across endpoints — see docs/api.md §1.
 
 // Mirrors prisma/schema.prisma `UserRole` in motoxplus-web (the source of
-// truth) member-for-member. The app only grants access to DEALER — every
-// other role authenticates successfully against the backend but is rejected
-// by auth/access.ts#canAccessDealerApp. Keeping the full enum (rather than a
-// narrowed DEALER-only type) lets the client reason correctly about every
-// value the API can actually return, instead of silently widening unknown
-// roles to `string`.
+// truth) member-for-member. Both approved DEALER (`B2B`) and CUSTOMER (`B2C`)
+// accounts can enter the app; staff/admin/vendor/guest accounts authenticate
+// against the shared backend but are rejected by auth/access.ts#canAccessApp.
 export type UserRole =
   | 'GUEST'
+  | 'CUSTOMER'
   | 'DEALER'
   | 'ADMIN'
   | 'SUPER_ADMIN'
@@ -20,20 +18,37 @@ export type UserRole =
   | 'PRODUCTION'
   | 'DISPATCH'
   | 'ACCOUNTS'
-  | 'MARKETING';
+  | 'MARKETING'
+  | (string & {});
+
+export type CustomerType = 'B2C' | 'B2B';
+export type WorkspaceMode = CustomerType;
+export type WorkspaceRole = 'CUSTOMER' | 'DEALER';
 
 // Mirrors prisma/schema.prisma `DealerStatus` exactly. Only 'ACTIVE' passes
 // auth/access.ts#canAccessDealerApp.
-export type DealerStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REJECTED';
+export type DealerStatus = 'PENDING' | 'ACTIVE' | 'SUSPENDED' | 'REJECTED' | (string & {});
+
+export interface CustomerProfile {
+  id: string;
+  deliveryAddress: string | null;
+  deliveryCity: string | null;
+  deliveryState: string | null;
+  deliveryPincode: string | null;
+}
 
 export interface AuthUser {
   id: string;
   name: string | null;
   email: string;
   role: UserRole;
+  customerType?: CustomerType;
+  mobileNumber?: string | null;
   emailVerified: boolean;
   mobileVerified: boolean;
   isActive: boolean;
+  customer?: CustomerProfile | null;
+  workspaces?: WorkspaceRole[];
 }
 
 export interface Dealer {
@@ -55,11 +70,72 @@ export interface LoginResponse {
   refreshToken: string;
   user: AuthUser;
   dealer: Dealer | null;
+  customerType?: CustomerType;
+  customer?: CustomerProfile | null;
+  workspaces?: WorkspaceRole[];
 }
 
 export interface MeResponse {
   user: AuthUser;
   dealer: Dealer | null;
+  customerType?: CustomerType;
+  customer?: CustomerProfile | null;
+  workspaces?: WorkspaceRole[];
+}
+
+export interface SwitchWorkspaceResponse {
+  workspace: WorkspaceRole;
+  redirectTo?: string;
+  accessToken?: string;
+  refreshToken?: string;
+}
+
+export interface CustomerRegisterStartPayload {
+  name: string;
+  email: string;
+  phone: string;
+  password: string;
+  address: string;
+  city: string;
+  state: string;
+  pincode: string;
+}
+
+export interface CustomerRegisterStartResponse {
+  phone: string;
+  maskedEmail: string;
+  emailDelivered?: boolean;
+}
+
+export interface CustomerRegisterVerifyPayload {
+  action: 'verify';
+  phone: string;
+  phoneOtp: string;
+  emailOtp: string;
+}
+
+export interface CustomerRegisterVerifyResponse {
+  user: { id: string; name: string | null; role: UserRole };
+}
+
+export interface CustomerRegisterResendPayload {
+  action: 'resend';
+  phone: string;
+  channel: 'phone' | 'email';
+}
+
+export interface DealerAttachPayload {
+  attach: true;
+  companyName: string;
+  ownerName: string;
+  phone: string;
+  address: string;
+  state: string;
+  city: string;
+  pincode: string;
+  gstNumber?: string;
+  panNumber?: string;
+  aadhaarNumber?: string;
 }
 
 export interface RefreshResponse {
@@ -179,6 +255,27 @@ export interface ProductImage {
 // the source of truth for availability (see utils/stock.ts).
 export type ProductStockStatus = 'IN_STOCK' | 'FEW_LEFT' | 'OUT_OF_STOCK';
 
+export type VehicleSegment = 'ALL' | 'TWO_WHEELER' | 'FOUR_WHEELER' | 'COMMERCIAL' | 'E_VEHICLE';
+export type SpecificVehicleSegment = Exclude<VehicleSegment, 'ALL'>;
+export type StorefrontSegmentSlug = 'two-wheeler' | 'four-wheeler' | 'commercial' | 'e-vehicle';
+
+export interface PartCategoryChild {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface PartCategoryGroup {
+  id: string;
+  name: string;
+  slug: string;
+  children: PartCategoryChild[];
+}
+
+export interface PartCategoriesResponse {
+  groups: PartCategoryGroup[];
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -187,6 +284,7 @@ export interface Product {
   description: string | null;
   categoryId: string;
   category: Category;
+  segment?: SpecificVehicleSegment | string | null;
   price: number;
   mrp: number | null;
   gstRate: number;
@@ -201,7 +299,9 @@ export interface Product {
   countryOfOrigin: string;
   compatibility: string[];
   isActive: boolean;
+  createdAt?: string;
   productImages: ProductImage[];
+  variants?: ProductVariant[];
 }
 
 export interface ProductListResponse {
@@ -231,6 +331,7 @@ export interface ProductVariant {
   label: string;
   sku: string | null;
   price: number;
+  mrp?: number | null;
   isActive: boolean;
 }
 
@@ -352,7 +453,8 @@ export interface Invoice {
   id: string;
   invoiceNumber: string;
   orderId: string;
-  dealerId: string;
+  dealerId?: string | null;
+  customerId?: string | null;
   subtotal: number;
   gstAmount: number;
   grandTotal: number;
@@ -394,7 +496,9 @@ export interface Payment {
 export interface Order {
   id: string;
   orderNumber: string;
-  dealerId: string;
+  dealerId?: string | null;
+  customerId?: string | null;
+  channel?: CustomerType;
   subtotal: number;
   gstAmount: number;
   shippingCost: number;
@@ -594,6 +698,24 @@ export interface ShippingEstimatePayload {
   codAmount?: number;
 }
 
+export interface B2CShippingQuotePayload {
+  deliveryPincode: string;
+  paymentMode: 'Prepaid' | 'COD';
+}
+
+export interface DealerShippingQuotePayload {
+  deliveryPincode: string;
+  paymentType: 'ADVANCE_20' | 'FULL_100';
+}
+
+export interface ShippingQuoteResponse {
+  orderTotal: number;
+  shippingCost: number;
+  grandTotal: number;
+  freeDelivery: boolean;
+  source?: string;
+}
+
 export interface ApiErrorBody {
   error: string;
   code?: string;
@@ -661,7 +783,11 @@ export interface VehicleTaxonomyModel {
   name: string;
   slug: string;
   category: string;
+  segment?: StorefrontSegmentSlug | SpecificVehicleSegment | string | null;
+  powertrain?: string | null;
   heroImage: string | null;
+  image?: string | null;
+  partCount?: number;
   variants: VehicleTaxonomyVariant[];
 }
 
@@ -670,6 +796,9 @@ export interface VehicleTaxonomyBrand {
   name: string;
   slug: string;
   logoUrl: string | null;
+  logo?: string | null;
+  modelCount?: number;
+  partCount?: number;
   models: VehicleTaxonomyModel[];
 }
 

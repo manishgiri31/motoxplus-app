@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -9,19 +9,19 @@ import { Button } from '@/src/components/ui/Button';
 import { GroupedList, ListRow } from '@/src/components/ui/GroupedList';
 import { Sheet } from '@/src/components/ui/Sheet';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
-import { motion, screenPaddingX, textStyles } from '@/src/theme';
+import { colors, motion, screenPaddingX, textStyles } from '@/src/theme';
 import { formatCurrency } from '@/utils/format';
 
 export interface MoreSectionProps {
   recentOrders: Order[];
   recommended: Product[];
+  showDealerUpgrade?: boolean;
 }
 
 type Open = 'activity' | 'recommended' | null;
 
-// Recent activity and Recommended for you are kept off the main scroll: two
-// grouped rows, each opening a sheet with the full list.
-export function MoreSection({ recentOrders, recommended }: MoreSectionProps) {
+// Recent activity, Recommended for you, and optional B2B dealer upgrade action.
+export function MoreSection({ recentOrders, recommended, showDealerUpgrade = false }: MoreSectionProps) {
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
 
@@ -31,7 +31,7 @@ export function MoreSection({ recentOrders, recommended }: MoreSectionProps) {
     setTimeout(go, motion.duration.base + 40);
   };
 
-  if (recentOrders.length === 0 && recommended.length === 0) return null;
+  if (recentOrders.length === 0 && recommended.length === 0 && !showDealerUpgrade) return null;
 
   return (
     <View style={styles.wrap}>
@@ -52,6 +52,16 @@ export function MoreSection({ recentOrders, recommended }: MoreSectionProps) {
             icon="shopping-bag"
             chevron
             onPress={() => setOpen('recommended')}
+          />
+        ) : null}
+        {showDealerUpgrade ? (
+          <ListRow
+            label="Apply for a B2B Dealer Account"
+            value="Wholesale rates"
+            icon="briefcase"
+            iconColor={colors.accent}
+            chevron
+            onPress={() => router.push('/dealer-apply' as Href)}
           />
         ) : null}
       </GroupedList>
@@ -100,7 +110,7 @@ function OrderRow({ order, onPress }: { order: Order; onPress: () => void }) {
         <Text style={styles.orderTotal} maxFontSizeMultiplier={1.2}>
           {formatCurrency(order.grandTotal)}
         </Text>
-        <StatusBadge label={orderStatusLabel[order.status]} tone={orderStatusBadgeTone[order.status]} />
+        <StatusBadge label={orderStatusLabel[order.status] ?? order.status} tone={orderStatusBadgeTone[order.status] ?? 'neutral'} />
       </View>
     </Pressable>
   );

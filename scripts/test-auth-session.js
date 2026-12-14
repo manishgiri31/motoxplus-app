@@ -98,6 +98,14 @@ axios.defaults.adapter = async (config) => {
 // Loaded after the adapter is set: axios.create() copies defaults.
 const { apiClient } = loadTs(path.join(root, 'api/client.ts'));
 const { isSessionRejection } = loadTs(path.join(root, 'auth/sessionPolicy.ts'));
+const {
+  canAccessApp,
+  canAccessDealerApp,
+  getWorkspaceMode,
+  getAvailableWorkspaces,
+} = loadTs(path.join(root, 'auth/access.ts'));
+const { authService } = loadTs(path.join(root, 'api/services/authService.ts'));
+const { calculateCartTotals } = loadTs(path.join(root, 'utils/cartTotals.ts'));
 
 // Mirrors AuthProvider#restoreSession's catch branch.
 async function coldStart() {
@@ -169,6 +177,141 @@ const cases = [
     if (problems.length) failed += 1;
     console.log(`${problems.length ? 'FAIL' : 'PASS'}  ${c.name}${problems.length ? '  -> ' + problems.join('; ') : ''}`);
   }
-  console.log(`\n${cases.length - failed}/${cases.length} passed`);
+  // --- Dual-role B2C + B2B access & workspace switching checks ----------------
+  const b2cUser = {
+    id: 'u1',
+    name: 'Asha Retail',
+    email: 'asha@example.com',
+    role: 'CUSTOMER',
+    emailVerified: true,
+    mobileVerified: true,
+    isActive: true,
+    customer: {
+      id: 'c1',
+      deliveryAddress: '12 MG Road',
+      deliveryCity: 'Pune',
+      deliveryState: 'Maharashtra',
+      deliveryPincode: '411001',
+    },
+  };
+  const activeDealer = {
+    id: 'd1',
+    companyName: 'Asha Spares',
+    ownerName: 'Asha Retail',
+    phone: '9876543210',
+    state: 'Maharashtra',
+    city: 'Pune',
+    address: '12 MG Road',
+    pincode: '411001',
+    gstNumber: null,
+    status: 'ACTIVE',
+    creditLimit: 50000,
+  };
+  const pendingDealer = { ...activeDealer, status: 'PENDING' };
+
+  const unitChecks = [
+    {
+      name: 'CUSTOMER (B2C) without dealer enters app in B2C mode',
+      run: () => {
+        if (!canAccessApp(b2cUser, null)) throw new Error('expected canAccessApp true for CUSTOMER');
+        if (canAccessDealerApp(b2cUser, null)) throw new Error('expected canAccessDealerApp false for CUSTOMER');
+        if (getWorkspaceMode(b2cUser, null) !== 'B2C') throw new Error('expected B2C mode');
+      },
+    },
+    {
+      name: 'CUSTOMER (B2C) with PENDING dealer stays B2C and is not blocked',
+      run: () => {
+        if (!canAccessApp(b2cUser, pendingDealer)) throw new Error('expected CUSTOMER with pending dealer allowed');
+        if (getWorkspaceMode(b2cUser, pendingDealer) !== 'B2C') throw new Error('expected B2C mode');
+      },
+    },
+    {
+      name: 'DEALER ACTIVE (B2B) enters app in B2B mode; PENDING DEALER denied',
+      run: () => {
+        const b2bUser = { ...b2cUser, role: 'DEALER' };
+        if (!canAccessApp(b2bUser, activeDealer) || !canAccessDealerApp(b2bUser, activeDealer)) {
+          throw new Error('expected ACTIVE DEALER allowed');
+        }
+        if (getWorkspaceMode(b2bUser, activeDealer) !== 'B2B') throw new Error('expected B2B mode');
+        if (canAccessApp(b2bUser, pendingDealer)) throw new Error('expected PENDING DEALER rejected');
+      },
+    },
+    {
+      name: 'Staff/admin/disabled roles denied cleanly',
+      run: () => {
+        if (canAccessApp({ ...b2cUser, role: 'STAFF' }, null)) throw new Error('STAFF must be denied');
+        if (canAccessApp({ ...b2cUser, role: 'ADMIN' }, null)) throw new Error('ADMIN must be denied');
+        if (canAccessApp({ ...b2cUser, isActive: false }, null)) throw new Error('inactive CUSTOMER must be denied');
+      },
+    },
+    {
+      name: 'Dual-profile account exposes CUSTOMER + DEALER workspaces & switchWorkspace updates tokens',
+      run: async () => {
+        const spaces = getAvailableWorkspaces(b2cUser, activeDealer);
+        if (!spaces.includes('CUSTOMER') || !spaces.includes('DEALER')) {
+          throw new Error(`expected both workspaces, got ${JSON.stringify(spaces)}`);
+        }
+        store.tokens = { accessToken: 'b2c-access', refreshToken: 'b2c-refresh' };
+        const prevAdapter = apiClient.defaults.adapter;
+        try {
+          apiClient.defaults.adapter = async (config) => ({
+            data: {
+              workspace: 'DEALER',
+              redirectTo: '/dealer/dashboard',
+              accessToken: 'b2b-access',
+              refreshToken: 'b2b-refresh',
+            },
+            status: 200,
+            statusText: '200',
+            headers: {},
+            config,
+            request: {},
+          });
+          const res = await authService.switchWorkspace('DEALER');
+          if (res.workspace !== 'DEALER') throw new Error('expected workspace DEALER');
+          if (store.tokens?.accessToken !== 'b2b-access' || store.tokens?.refreshToken !== 'b2b-refresh') {
+            throw new Error('expected tokens updated after workspace switch');
+          }
+        } finally {
+          apiClient.defaults.adapter = prevAdapter;
+        }
+      },
+    },
+    {
+      name: 'Cart totals reverse-compute GST in B2C (MRP) vs add GST in B2B',
+      run: () => {
+        const sampleItem = {
+          id: 'i1',
+          cartId: 'c1',
+          productId: 'p1',
+          variantId: null,
+          quantity: 1,
+          product: { price: 1000, mrp: 1180, gstRate: 18, moq: 5 },
+          variant: null,
+        };
+        const b2c = calculateCartTotals([sampleItem], 'B2C');
+        const b2b = calculateCartTotals([sampleItem], 'B2B');
+        if (b2c.subtotal !== 1000 || b2c.gstAmount !== 180) {
+          throw new Error(`unexpected B2C reverse GST: ${JSON.stringify(b2c)}`);
+        }
+        if (b2b.subtotal !== 1000 || b2b.gstAmount !== 180) {
+          throw new Error(`unexpected B2B GST: ${JSON.stringify(b2b)}`);
+        }
+      },
+    },
+  ];
+
+  for (const u of unitChecks) {
+    try {
+      await u.run();
+      console.log(`PASS  ${u.name}`);
+    } catch (e) {
+      failed += 1;
+      console.log(`FAIL  ${u.name}  -> ${e.message}`);
+    }
+  }
+
+  const totalCount = cases.length + unitChecks.length;
+  console.log(`\n${totalCount - failed}/${totalCount} passed`);
   process.exit(failed ? 1 : 0);
 })();

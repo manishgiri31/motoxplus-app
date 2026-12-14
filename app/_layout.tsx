@@ -134,6 +134,7 @@ function RootNavigator() {
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
           <Stack.Screen name="category/[slug]" options={{ title: 'Category' }} />
+          <Stack.Screen name="segment/[segment]" options={{ title: 'Vehicle segment' }} />
           <Stack.Screen name="vehicle-parts" options={{ title: 'Compatible parts' }} />
           <Stack.Screen name="order/[id]/index" options={{ title: 'Order' }} />
           <Stack.Screen name="order/[id]/tracking" options={{ title: 'Track order' }} />
@@ -147,6 +148,7 @@ function RootNavigator() {
           <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
           <Stack.Screen name="settings" options={{ title: 'Settings' }} />
           <Stack.Screen name="profile" options={{ title: 'Profile' }} />
+          <Stack.Screen name="dealer-apply" options={{ title: 'Apply as a B2B dealer' }} />
           <Stack.Screen name="documents" options={{ title: 'Documents' }} />
           <Stack.Screen name="contact" options={{ title: 'Contact support' }} />
           <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />

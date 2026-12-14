@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useAuth } from '@/auth/useAuth';
 import { useCategories } from '@/api/hooks/useCategories';
 import { useInfiniteProducts } from '@/api/hooks/useProducts';
 import { CatalogFilterSheet, type CatalogFilters } from '@/src/components/catalog/CatalogFilterSheet';
@@ -14,15 +15,19 @@ import { applyCatalogFilters, brandsOf, defaultCatalogFilters, hasCatalogFilters
 
 export default function CategoryProductsScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { activeMode } = useAuth();
   const categoriesQuery = useCategories();
   const selectedVehicle = useVehicleStore((s) => s.selectedVehicle);
-
-  const query = useInfiniteProducts({ category: slug });
-  const fetchedProducts = useMemo(() => query.data?.pages.flatMap((p) => p.products) ?? [], [query.data]);
 
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState<CatalogFilters>(() => defaultCatalogFilters(slug ?? null));
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
+  const query = useInfiniteProducts({
+    category: slug,
+    sort: filters.sort !== 'popular' ? filters.sort : undefined,
+  });
+  const fetchedProducts = useMemo(() => query.data?.pages.flatMap((p) => p.products) ?? [], [query.data]);
 
   const category = categoriesQuery.data?.find((c) => c.slug === slug);
   const title = category?.name ?? (slug ? slug.replace(/-/g, ' ') : 'Category');
@@ -35,8 +40,8 @@ export default function CategoryProductsScreen() {
     }
     // The server already scoped this list to the category (sub-categories
     // included), so don't filter by slug again here.
-    return applyCatalogFilters(list, { ...filters, categorySlug: null });
-  }, [fetchedProducts, search, filters]);
+    return applyCatalogFilters(list, { ...filters, categorySlug: null }, activeMode);
+  }, [activeMode, fetchedProducts, search, filters]);
   const productBrands = useMemo(() => brandsOf(fetchedProducts), [fetchedProducts]);
 
   const hasActiveFilters = !!search || hasCatalogFilters(filters, slug ?? null);

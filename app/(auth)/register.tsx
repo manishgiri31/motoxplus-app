@@ -7,7 +7,8 @@ import { BackHandler, ScrollView, StyleSheet, Text, TextInput, View } from 'reac
 
 import { getErrorMessage } from '@/api/errors';
 import { authService } from '@/api/services/authService';
-import type { ApiErrorBody, RegisterPayload } from '@/api/types';
+import type { ApiErrorBody, CustomerRegisterStartPayload, RegisterPayload, WorkspaceRole } from '@/api/types';
+import { useAuth } from '@/auth/useAuth';
 import { GST_REGEX, PAN_REGEX } from '@/auth/validation';
 import { evaluatePassword, PASSWORD_MAX_BYTES, passwordByteLength } from '@/auth/passwordPolicy';
 import { INDIAN_STATES } from '@/constants/indianLocations';
@@ -26,7 +27,7 @@ import {
   TextAction,
 } from '@/src/components/auth/AuthUI';
 import { CountdownTimer } from '@/src/components/auth/CountdownTimer';
-import { Button } from '@/src/components/ui';
+import { Button, SegmentedControl, type SegmentedOption } from '@/src/components/ui';
 import { OtpInput } from '@/src/components/ui/OtpInput';
 import { PickerSheet } from '@/src/components/ui/PickerSheet';
 import { colors, font, radii, space } from '@/src/theme';
@@ -40,9 +41,15 @@ const ICON_TILE = 48;
 // The verification email's code stays valid longer than a sign-in code, so its
 // resend countdown is the website's 10 minutes (the server caps it at 1/hour).
 const EMAIL_RESEND_SECONDS = 600;
+const CUSTOMER_RESEND_SECONDS = 60;
+
+const ACCOUNT_TYPE_OPTIONS: readonly SegmentedOption<WorkspaceRole>[] = [
+  { value: 'CUSTOMER', label: 'Customer (B2C)' },
+  { value: 'DEALER', label: 'Dealer (B2B)' },
+];
 
 type Errors = Partial<Record<string, string>>;
-type Phase = 'form' | 'check' | 'verify' | 'verified';
+type Phase = 'form' | 'check' | 'verify' | 'verified' | 'customerVerify' | 'customerVerified';
 
 // Which step a server-side rejection belongs to, so a 409 "Email already
 // registered" sent back from step 2's submit lands on the email field instead
@@ -65,12 +72,14 @@ function mapServerError(message: string): { field: string; message: string } | n
 // enforces, ending on "Check your email". Accounts are active as soon as the
 // email is verified: there is no admin approval step.
 export default function RegisterScreen() {
+  const { login } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
   const fieldRefs = useRef<Record<string, TextInput | null>>({});
   const bind = (name: string) => (el: TextInput | null) => {
     fieldRefs.current[name] = el;
   };
 
+  const [accountType, setAccountType] = useState<WorkspaceRole>('CUSTOMER');
   const [phase, setPhase] = useState<Phase>('form');
   const [step, setStep] = useState<1 | 2>(1);
   const [a, setA] = useState({ name: '', email: '', phone: '', password: '' });
@@ -89,6 +98,9 @@ export default function RegisterScreen() {
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [created, setCreated] = useState<{ userId: string; email: string } | null>(null);
+  const [customerPending, setCustomerPending] = useState<{ phone: string; maskedEmail: string } | null>(null);
+  const [phoneOtp, setPhoneOtp] = useState('');
+  const [emailOtp, setEmailOtp] = useState('');
   const [statePicker, setStatePicker] = useState(false);
 
   const [otp, setOtp] = useState('');
@@ -129,6 +141,10 @@ export default function RegisterScreen() {
         setPhase('check');
         return true;
       }
+      if (phase === 'customerVerify') {
+        setPhase('form');
+        return true;
+      }
       return false;
     });
     return () => sub.remove();
@@ -145,17 +161,22 @@ export default function RegisterScreen() {
     return e;
   };
 
-  const validateBusiness = (): Errors => {
+  const validateAddress = (): Errors => {
     const e: Errors = {};
+    if (b.address.trim().length < 5) e.address = 'Enter your full delivery or shop address';
+    if (!b.state) e.state = 'Select a state';
+    if (b.city.trim().length < 2) e.city = 'Enter your city';
+    if (!PINCODE_REGEX.test(b.pincode)) e.pincode = 'Enter a 6-digit pincode';
+    return e;
+  };
+
+  const validateBusiness = (): Errors => {
+    const e: Errors = { ...validateAddress() };
     if (!b.companyName.trim()) e.companyName = 'Enter your company or shop name';
     if (!b.ownerName.trim()) e.ownerName = "Enter the proprietor or director's name";
     if (b.gstNumber && !GST_REGEX.test(b.gstNumber)) e.gstNumber = 'Enter a valid 15-character GSTIN';
     if (b.panNumber && !PAN_REGEX.test(b.panNumber)) e.panNumber = 'Enter a valid PAN, e.g. ABCDE1234F';
     if (b.aadhaarNumber && b.aadhaarNumber.length !== 12) e.aadhaarNumber = 'Aadhaar is 12 digits';
-    if (!b.address.trim()) e.address = 'Enter your shop or office address';
-    if (!b.state) e.state = 'Select a state';
-    if (!b.city.trim()) e.city = 'Enter your city';
-    if (!PINCODE_REGEX.test(b.pincode)) e.pincode = 'Enter a 6-digit pincode';
     return e;
   };
 
@@ -171,7 +192,7 @@ export default function RegisterScreen() {
 
   const handleStep2 = async () => {
     if (busy) return;
-    const errs = validateBusiness();
+    const errs = accountType === 'CUSTOMER' ? validateAddress() : validateBusiness();
     setErrors(errs);
     if (Object.keys(errs).length) {
       HapticService.error();
@@ -181,6 +202,27 @@ export default function RegisterScreen() {
     setBusy(true);
     setFormError('');
     try {
+      if (accountType === 'CUSTOMER') {
+        const payload: CustomerRegisterStartPayload = {
+          name: a.name.trim(),
+          email: a.email.trim(),
+          phone: normalizeIndianMobile(a.phone) ?? a.phone,
+          password: a.password,
+          address: b.address.trim(),
+          city: b.city.trim(),
+          state: b.state,
+          pincode: b.pincode,
+        };
+        const res = await authService.registerCustomerStart(payload);
+        setCustomerPending({ phone: res.phone, maskedEmail: res.maskedEmail });
+        setPhoneOtp('');
+        setEmailOtp('');
+        setVerifyError('');
+        setPhase('customerVerify');
+        HapticService.success();
+        return;
+      }
+
       // Optional fields go out only when filled: an empty string would fail
       // the server's own format validation (GST / PAN / Aadhaar).
       const payload: RegisterPayload = {
@@ -203,7 +245,8 @@ export default function RegisterScreen() {
       setPhase('check');
       HapticService.success();
     } catch (err) {
-      logger.error('Dealer registration failed', {
+      logger.error('Registration failed', {
+        accountType,
         hasResponse: !!(err as { response?: unknown })?.response,
       });
       const res = isAxiosError<ApiErrorBody>(err) ? err.response : undefined;
@@ -212,7 +255,9 @@ export default function RegisterScreen() {
         setFormError(getErrorMessage(err));
         return;
       }
-      const message = res.data?.error || (res.status === 429 ? 'Too many attempts. Please try again later.' : 'Registration failed. Please try again.');
+      const message =
+        res.data?.error ||
+        (res.status === 429 ? 'Too many attempts. Please try again later.' : 'Registration failed. Please try again.');
       const mapped = res.status === 429 ? null : mapServerError(message);
       if (mapped) {
         const errs2 = { [mapped.field]: mapped.message };
@@ -225,6 +270,46 @@ export default function RegisterScreen() {
       HapticService.error();
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleCustomerVerify = async () => {
+    if (!customerPending || verifying) return;
+    if (phoneOtp.length !== 6 || emailOtp.length !== 6) {
+      setVerifyError('Enter both 6-digit verification codes');
+      return;
+    }
+    setVerifying(true);
+    setVerifyError('');
+    try {
+      await authService.registerCustomerVerify({
+        action: 'verify',
+        phone: customerPending.phone,
+        phoneOtp,
+        emailOtp,
+      });
+      HapticService.success();
+      try {
+        await login({ mobile: customerPending.phone, password: a.password });
+      } catch {
+        setPhase('customerVerified');
+      }
+    } catch (err) {
+      setVerifyError(getErrorMessage(err, 'Verification failed'));
+      HapticService.error();
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleCustomerResend = async (channel: 'phone' | 'email') => {
+    if (!customerPending) return;
+    try {
+      await authService.registerCustomerResend({ action: 'resend', phone: customerPending.phone, channel });
+      setVerifyError('');
+    } catch (err) {
+      setVerifyError(getErrorMessage(err, 'Failed to resend code'));
+      throw err;
     }
   };
 
@@ -346,11 +431,90 @@ export default function RegisterScreen() {
     );
   }
 
+  if (phase === 'customerVerify' && customerPending) {
+    return (
+      <AuthScreen scrollRef={scrollRef}>
+        <AuthHeading
+          title="Verify phone & email"
+          subtitle={`Enter the 6-digit codes sent to WhatsApp (+91 ${customerPending.phone}) and ${customerPending.maskedEmail}.`}
+        />
+        <View style={authStyles.fields}>
+          <View style={styles.otpSection}>
+            <Text style={styles.otpLabel} maxFontSizeMultiplier={1.2}>
+              WhatsApp / SMS code
+            </Text>
+            <OtpInput
+              value={phoneOtp}
+              onChange={(v) => {
+                setPhoneOtp(v);
+                if (verifyError) setVerifyError('');
+              }}
+              autoFocus
+              error={!!verifyError}
+            />
+            <CountdownTimer
+              seconds={CUSTOMER_RESEND_SECONDS}
+              onResend={() => handleCustomerResend('phone')}
+              label="Resend mobile code"
+            />
+          </View>
+
+          <View style={styles.otpSection}>
+            <Text style={styles.otpLabel} maxFontSizeMultiplier={1.2}>
+              Email code
+            </Text>
+            <OtpInput
+              value={emailOtp}
+              onChange={(v) => {
+                setEmailOtp(v);
+                if (verifyError) setVerifyError('');
+              }}
+              error={!!verifyError}
+            />
+            <CountdownTimer
+              seconds={CUSTOMER_RESEND_SECONDS}
+              onResend={() => handleCustomerResend('email')}
+              label="Resend email code"
+            />
+          </View>
+
+          {!!verifyError && <AuthAlert>{verifyError}</AuthAlert>}
+          <Button
+            label="Verify & create account"
+            variant="primary"
+            fullWidth
+            loading={verifying}
+            disabled={phoneOtp.length !== 6 || emailOtp.length !== 6}
+            onPress={handleCustomerVerify}
+          />
+          <TextAction label="Edit registration details" icon="arrow-left" onPress={() => setPhase('form')} />
+        </View>
+      </AuthScreen>
+    );
+  }
+
+  if (phase === 'customerVerified') {
+    return (
+      <AuthScreen scrollRef={scrollRef}>
+        <View style={styles.tile} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          <Feather name="check" size={22} color={colors.success} />
+        </View>
+        <AuthHeading
+          title="Account created"
+          subtitle="Your customer account is verified and ready. Sign in to start shopping."
+        />
+        <Button label="Go to sign in" variant="primary" fullWidth onPress={() => router.replace('/(auth)/login')} />
+      </AuthScreen>
+    );
+  }
+
+  const step2Label = accountType === 'CUSTOMER' ? 'Delivery address' : 'Business';
+
   return (
     <AuthScreen scrollRef={scrollRef}>
       <View style={styles.progress}>
-        <Text style={styles.progressLabel} maxFontSizeMultiplier={1.2} accessibilityLabel={`Step ${step} of 2, ${step === 1 ? 'Account' : 'Business'}`}>
-          {`Step ${step} of 2 / ${step === 1 ? 'Account' : 'Business'}`}
+        <Text style={styles.progressLabel} maxFontSizeMultiplier={1.2} accessibilityLabel={`Step ${step} of 2, ${step === 1 ? 'Account' : step2Label}`}>
+          {`Step ${step} of 2 / ${step === 1 ? 'Account' : step2Label}`}
         </Text>
         <View style={styles.bars} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           <View style={[styles.bar, { backgroundColor: colors.ink }]} />
@@ -360,7 +524,25 @@ export default function RegisterScreen() {
 
       {step === 1 && (
         <View>
-          <AuthHeading title="Create your dealer account" subtitle="You'll use these details to sign in. Business details come next." />
+          <View style={styles.accountTypeWrap}>
+            <SegmentedControl
+              options={ACCOUNT_TYPE_OPTIONS}
+              value={accountType}
+              onChange={(next) => {
+                setAccountType(next);
+                setErrors({});
+                setFormError('');
+              }}
+            />
+          </View>
+          <AuthHeading
+            title={accountType === 'CUSTOMER' ? 'Create your customer account' : 'Create your dealer account'}
+            subtitle={
+              accountType === 'CUSTOMER'
+                ? "Shop genuine parts at retail prices. We'll ask for your delivery address next."
+                : "You'll use these details to sign in. Business details come next."
+            }
+          />
           <View style={authStyles.fields}>
             <AuthField
               ref={bind('name')}
@@ -425,90 +607,102 @@ export default function RegisterScreen() {
 
       {step === 2 && (
         <View>
-          <AuthHeading title="Tell us about your business" subtitle="Used to set up your dealer pricing and GST invoices." />
+          <AuthHeading
+            title={accountType === 'CUSTOMER' ? 'Your delivery address' : 'Tell us about your business'}
+            subtitle={
+              accountType === 'CUSTOMER'
+                ? 'Where we should deliver your orders by default.'
+                : 'Used to set up your dealer pricing and GST invoices.'
+            }
+          />
           <View style={authStyles.fields}>
-            <AuthField
-              ref={bind('companyName')}
-              label="Company or shop name"
-              autoFocus
-              autoComplete="organization"
-              autoCapitalize="words"
-              maxLength={150}
-              returnKeyType="next"
-              value={b.companyName}
-              error={errors.companyName}
-              onSubmitEditing={() => fieldRefs.current.ownerName?.focus()}
-              onChangeText={(t) => setBField('companyName', t)}
-            />
-            <AuthField
-              ref={bind('ownerName')}
-              label="Proprietor / director"
-              autoComplete="off"
-              autoCapitalize="words"
-              maxLength={100}
-              returnKeyType="next"
-              placeholder="Name as on business records"
-              value={b.ownerName}
-              error={errors.ownerName}
-              onSubmitEditing={() => fieldRefs.current.gstNumber?.focus()}
-              onChangeText={(t) => setBField('ownerName', t)}
-            />
+            {accountType === 'DEALER' && (
+              <>
+                <AuthField
+                  ref={bind('companyName')}
+                  label="Company or shop name"
+                  autoFocus
+                  autoComplete="organization"
+                  autoCapitalize="words"
+                  maxLength={150}
+                  returnKeyType="next"
+                  value={b.companyName}
+                  error={errors.companyName}
+                  onSubmitEditing={() => fieldRefs.current.ownerName?.focus()}
+                  onChangeText={(t) => setBField('companyName', t)}
+                />
+                <AuthField
+                  ref={bind('ownerName')}
+                  label="Proprietor / director"
+                  autoComplete="off"
+                  autoCapitalize="words"
+                  maxLength={100}
+                  returnKeyType="next"
+                  placeholder="Name as on business records"
+                  value={b.ownerName}
+                  error={errors.ownerName}
+                  onSubmitEditing={() => fieldRefs.current.gstNumber?.focus()}
+                  onChangeText={(t) => setBField('ownerName', t)}
+                />
 
-            <AuthFieldset legend="Tax identity" note="(optional)">
-              <AuthField
-                ref={bind('gstNumber')}
-                label="GSTIN"
-                mono
-                autoComplete="off"
-                autoCapitalize="characters"
-                autoCorrect={false}
-                spellCheck={false}
-                maxLength={15}
-                returnKeyType="next"
-                placeholder="22AAAAA0000A1Z5"
-                value={b.gstNumber}
-                error={errors.gstNumber}
-                onSubmitEditing={() => fieldRefs.current.panNumber?.focus()}
-                onChangeText={(t) => setBField('gstNumber', t.toUpperCase().replace(/\s/g, ''))}
-              />
-              <AuthField
-                ref={bind('panNumber')}
-                label="PAN"
-                mono
-                autoComplete="off"
-                autoCapitalize="characters"
-                autoCorrect={false}
-                spellCheck={false}
-                maxLength={10}
-                returnKeyType="next"
-                placeholder="ABCDE1234F"
-                value={b.panNumber}
-                error={errors.panNumber}
-                onSubmitEditing={() => fieldRefs.current.aadhaarNumber?.focus()}
-                onChangeText={(t) => setBField('panNumber', t.toUpperCase().replace(/\s/g, ''))}
-              />
-              <AuthField
-                ref={bind('aadhaarNumber')}
-                label="Aadhaar"
-                mono
-                autoComplete="off"
-                keyboardType="number-pad"
-                returnKeyType="next"
-                maxLength={12}
-                placeholder="12 digits"
-                value={b.aadhaarNumber}
-                error={errors.aadhaarNumber}
-                onSubmitEditing={() => fieldRefs.current.address?.focus()}
-                onChangeText={(t) => setBField('aadhaarNumber', t.replace(/\D/g, ''))}
-              />
-              <Text style={authStyles.note} maxFontSizeMultiplier={1.2}>
-                Aadhaar is encrypted before it is stored.
-              </Text>
-            </AuthFieldset>
+                <AuthFieldset legend="Tax identity" note="(optional)">
+                  <AuthField
+                    ref={bind('gstNumber')}
+                    label="GSTIN"
+                    mono
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    maxLength={15}
+                    returnKeyType="next"
+                    placeholder="22AAAAA0000A1Z5"
+                    value={b.gstNumber}
+                    error={errors.gstNumber}
+                    onSubmitEditing={() => fieldRefs.current.panNumber?.focus()}
+                    onChangeText={(t) => setBField('gstNumber', t.toUpperCase().replace(/\s/g, ''))}
+                  />
+                  <AuthField
+                    ref={bind('panNumber')}
+                    label="PAN"
+                    mono
+                    autoComplete="off"
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    spellCheck={false}
+                    maxLength={10}
+                    returnKeyType="next"
+                    placeholder="ABCDE1234F"
+                    value={b.panNumber}
+                    error={errors.panNumber}
+                    onSubmitEditing={() => fieldRefs.current.aadhaarNumber?.focus()}
+                    onChangeText={(t) => setBField('panNumber', t.toUpperCase().replace(/\s/g, ''))}
+                  />
+                  <AuthField
+                    ref={bind('aadhaarNumber')}
+                    label="Aadhaar"
+                    mono
+                    autoComplete="off"
+                    keyboardType="number-pad"
+                    returnKeyType="next"
+                    maxLength={12}
+                    placeholder="12 digits"
+                    value={b.aadhaarNumber}
+                    error={errors.aadhaarNumber}
+                    onSubmitEditing={() => fieldRefs.current.address?.focus()}
+                    onChangeText={(t) => setBField('aadhaarNumber', t.replace(/\D/g, ''))}
+                  />
+                  <Text style={authStyles.note} maxFontSizeMultiplier={1.2}>
+                    Aadhaar is encrypted before it is stored.
+                  </Text>
+                </AuthFieldset>
+              </>
+            )}
 
             <AuthField
               ref={bind('address')}
-              label="Shop / office address"
+              label={accountType === 'CUSTOMER' ? 'House no., street & area' : 'Shop / office address'}
+              autoFocus={accountType === 'CUSTOMER'}
               autoComplete="street-address"
               maxLength={300}
               returnKeyType="next"
@@ -626,4 +820,7 @@ const styles = StyleSheet.create({
   stepNum: { ...font(400), width: 20, paddingTop: 2, fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], color: colors.ink2 },
   stepText: { ...font(400), flex: 1, fontSize: 15, lineHeight: 22, color: colors.ink },
   legalLink: { textDecorationLine: 'underline' },
+  accountTypeWrap: { marginBottom: space.xl },
+  otpSection: { gap: space.sm },
+  otpLabel: { ...font(600), fontSize: 13, lineHeight: 18, color: colors.ink2 },
 });

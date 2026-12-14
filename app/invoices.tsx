@@ -25,7 +25,7 @@ const PAYMENT_STATUS: Record<PaymentStatus, { label: string; tone: StatusTone }>
 const InvoiceRow = memo(function InvoiceRow({ order }: { order: Order }) {
   const focusRing = useFocusRing();
   const invoice = order.invoice!;
-  const status = PAYMENT_STATUS[order.paymentStatus];
+  const status = PAYMENT_STATUS[order.paymentStatus] ?? { label: order.paymentStatus, tone: 'neutral' as StatusTone };
   const date = formatDate(invoice.issuedAt ?? order.createdAt);
 
   return (

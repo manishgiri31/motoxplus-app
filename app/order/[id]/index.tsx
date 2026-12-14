@@ -128,7 +128,7 @@ export default function OrderDetailScreen() {
               {formatDateTime(order.createdAt)}
             </Text>
           </View>
-          <StatusBadge label={orderStatusLabel[order.status]} tone={orderStatusBadgeTone[order.status]} />
+          <StatusBadge label={orderStatusLabel[order.status] ?? order.status} tone={orderStatusBadgeTone[order.status] ?? 'neutral'} />
         </View>
 
         <StatusTimeline order={order} />
@@ -212,6 +212,17 @@ export default function OrderDetailScreen() {
         <GroupedList header="Payment summary">
           <SummaryRow label="Subtotal" value={formatCurrency(order.subtotal)} />
           <SummaryRow label="GST" value={formatCurrency(order.gstAmount)} />
+          {!!order.invoice && (order.invoice.igstAmount ?? 0) > 0 && (
+            <SummaryRow label="IGST" value={formatCurrency(order.invoice.igstAmount ?? 0)} muted />
+          )}
+          {!!order.invoice &&
+            !(order.invoice.igstAmount && order.invoice.igstAmount > 0) &&
+            ((order.invoice.cgstAmount ?? 0) > 0 || (order.invoice.sgstAmount ?? 0) > 0) && (
+              <>
+                <SummaryRow label="CGST" value={formatCurrency(order.invoice.cgstAmount ?? 0)} muted />
+                <SummaryRow label="SGST" value={formatCurrency(order.invoice.sgstAmount ?? 0)} muted />
+              </>
+            )}
           {!!order.schemeBenefitValue && order.schemeBenefitValue > 0 && (
             <SummaryRow
               label="GST Benefit (free items)"

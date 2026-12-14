@@ -1,7 +1,6 @@
-import type { DealerStatus } from '@/api/types';
 import type { StatusTone } from '@/src/components/ui/StatusBadge';
 
-export const dealerStatusLabel: Record<DealerStatus, string> = {
+export const dealerStatusLabel: Record<string, string> = {
   PENDING: 'Pending',
   ACTIVE: 'Active',
   SUSPENDED: 'Suspended',
@@ -9,7 +8,7 @@ export const dealerStatusLabel: Record<DealerStatus, string> = {
 };
 
 // For StatusBadge (12% tint of the status color).
-export const dealerStatusBadgeTone: Record<DealerStatus, StatusTone> = {
+export const dealerStatusBadgeTone: Record<string, StatusTone> = {
   ACTIVE: 'success',
   PENDING: 'warning',
   SUSPENDED: 'danger',

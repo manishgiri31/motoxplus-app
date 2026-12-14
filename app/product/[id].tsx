@@ -9,6 +9,8 @@ import { useAuth } from '@/auth/useAuth';
 import { canAccessDealerApp } from '@/auth/access';
 import { useAddToCart } from '@/api/hooks/useCart';
 import { useProduct, useProducts } from '@/api/hooks/useProducts';
+import { useVehicleTaxonomy } from '@/api/hooks/useVehicles';
+import { getSegmentDefinition, inferProductSegment } from '@/utils/vehicleSegments';
 import { ProductGallery } from '@/components/ProductGallery';
 import { BadgeCheck } from '@/components/icons/BadgeCheck';
 import { Heart } from '@/components/icons/Heart';
@@ -116,8 +118,10 @@ export default function ProductDetailScreen() {
   const { width } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
 
-  const { user, dealer } = useAuth();
+  const { user, dealer, customer, activeMode } = useAuth();
   const isDealerApproved = canAccessDealerApp(user, dealer);
+  const isB2B = activeMode === 'B2B';
+  const taxonomyQuery = useVehicleTaxonomy();
 
   const addToCart = useAddToCart();
   const recordView = useRecentlyViewedStore((s) => s.recordView);
@@ -142,13 +146,18 @@ export default function ProductDetailScreen() {
 
   useEffect(() => {
     if (!product) return;
+    const minQty = isB2B ? Math.max(1, product.moq) : 1;
     if (initializedProductIdRef.current !== product.id) {
       initializedProductIdRef.current = product.id;
       recordView(product.id);
-      setQuantity(product.moq);
+      setQuantity(minQty);
+    } else if (!isB2B && quantity < 1) {
+      setQuantity(1);
+    } else if (isB2B && quantity < minQty) {
+      setQuantity(minQty);
     }
     navigation.setOptions({ title: product.name });
-  }, [product, navigation, recordView]);
+  }, [product, navigation, recordView, isB2B, quantity]);
 
   // "Related products" has no backend endpoint — this is an honest, derivable
   // stand-in: other products in the same category (see docs/api.md §4).
@@ -176,10 +185,17 @@ export default function ProductDetailScreen() {
   }
 
   const outOfStock = isOutOfStock(product);
+  const effectiveMoq = isB2B ? Math.max(1, product.moq) : 1;
+  const retailUnavailable = !isB2B && (product.mrp == null || product.mrp <= 0);
+  const activeUnitPrice = isB2B ? product.price : (product.mrp ?? 0);
+  const segmentDef = getSegmentDefinition(inferProductSegment(product, taxonomyQuery.data?.brands));
   const primaryImage = product.productImages?.find((i) => i.isPrimary) ?? product.productImages?.[0];
   const visibleVehicles = vehiclesExpanded ? product.compatibility : product.compatibility.slice(0, COLLAPSED_VEHICLE_COUNT);
   const warranty = hasWarranty(product.warranty) ? product.warranty : null;
-  const deliverTo = [dealer?.city, dealer?.pincode].filter(Boolean).join(' ');
+  const deliverTo = isB2B
+    ? [dealer?.city, dealer?.pincode].filter(Boolean).join(' ')
+    : [customer?.deliveryCity, customer?.deliveryPincode].filter(Boolean).join(' ');
+  const activePincode = isB2B ? dealer?.pincode : customer?.deliveryPincode;
 
   const specs = [
     { label: 'Brand', value: product.brand },
@@ -188,7 +204,7 @@ export default function ProductDetailScreen() {
     { label: 'Category', value: product.category.name },
     { label: 'HSN code', value: product.hsnCode },
     { label: 'GST', value: `${product.gstRate}%` },
-    { label: 'Minimum order', value: `${product.moq} ${product.moq === 1 ? 'piece' : 'pieces'}` },
+    isB2B ? { label: 'Minimum order', value: `${effectiveMoq} ${effectiveMoq === 1 ? 'piece' : 'pieces'}` } : null,
     { label: 'Warranty', value: warranty ?? 'No warranty' },
     product.countryOfOrigin ? { label: 'Country of origin', value: product.countryOfOrigin } : null,
   ].filter((s): s is { label: string; value: string } => !!s?.value);
@@ -292,31 +308,43 @@ export default function ProductDetailScreen() {
 
             <View style={styles.badges}>
               <StatusBadge label={stockLabel(product)} tone={outOfStock ? 'danger' : isFewLeft(product) ? 'warning' : 'success'} />
+              {segmentDef && <StatusBadge label={`${segmentDef.shortTag} · ${segmentDef.label}`} tone="neutral" />}
               {warranty && <StatusBadge label={`${warranty} warranty`} tone="neutral" />}
             </View>
 
             <View style={styles.priceBlock}>
-              <ProductPrice price={product.price} mrp={product.mrp} isDealerApproved={isDealerApproved} size="detail" />
-              {isDealerApproved && (
+              <ProductPrice
+                price={product.price}
+                mrp={product.mrp}
+                isDealerApproved={isDealerApproved}
+                mode={activeMode}
+                size="detail"
+              />
+              {isB2B && isDealerApproved && (
                 <Text style={styles.gstNote} maxFontSizeMultiplier={1.2}>
                   {`Dealer price · + GST ${product.gstRate}%`}
                 </Text>
               )}
+              {!isB2B && !retailUnavailable && (
+                <Text style={styles.gstNote} maxFontSizeMultiplier={1.2}>
+                  {`Retail price · Inclusive of ${product.gstRate}% GST`}
+                </Text>
+              )}
             </View>
 
-            {!outOfStock && (
+            {!outOfStock && !retailUnavailable && (
               <View style={styles.quantityRow}>
                 <View style={styles.quantityText}>
                   <Text style={styles.quantityLabel} maxFontSizeMultiplier={1.2}>
                     Quantity
                   </Text>
-                  {product.moq > 1 && (
+                  {effectiveMoq > 1 && (
                     <Text style={styles.quantityHint} maxFontSizeMultiplier={1.2}>
-                      {`Sold in multiples of ${product.moq}`}
+                      {`Sold in multiples of ${effectiveMoq}`}
                     </Text>
                   )}
                 </View>
-                <Stepper value={quantity} moq={product.moq} onChange={setQuantity} label={product.name} />
+                <Stepper value={quantity} moq={effectiveMoq} onChange={setQuantity} label={product.name} />
               </View>
             )}
           </View>
@@ -327,9 +355,9 @@ export default function ProductDetailScreen() {
             <InfoLine icon={MapPin}>
               <Text style={styles.infoMain} maxFontSizeMultiplier={1.2}>
                 {'Deliver to '}
-                <Text style={styles.infoStrong}>{deliverTo || 'your registered address'}</Text>
+                <Text style={styles.infoStrong}>{deliverTo || 'your saved address'}</Text>
               </Text>
-              {!!dealer?.pincode && <PincodeServiceability pincode={dealer.pincode} inline />}
+              {!!activePincode && <PincodeServiceability pincode={activePincode} inline />}
             </InfoLine>
             <InfoLine icon={Truck}>
               <Text style={styles.infoMain} maxFontSizeMultiplier={1.2}>
@@ -449,8 +477,8 @@ export default function ProductDetailScreen() {
       >
         <NavBarBackground />
         <View style={styles.bottomHairline} />
-        {outOfStock ? (
-          <Button label="Out of stock" variant="primary" disabled fullWidth />
+        {outOfStock || retailUnavailable ? (
+          <Button label={outOfStock ? 'Out of stock' : 'Not available for retail'} variant="primary" disabled fullWidth />
         ) : (
           <>
             <Button
@@ -468,7 +496,7 @@ export default function ProductDetailScreen() {
               onPress={handleBuyNow}
               loading={buying}
               disabled={addToCart.isPending && !buying}
-              accessibilityLabel={`Buy ${quantity} now${isDealerApproved ? `, ${formatCurrency(product.price * quantity)}` : ''}`}
+              accessibilityLabel={`Buy ${quantity} now${isB2B && isDealerApproved ? `, ${formatCurrency(activeUnitPrice * quantity)}` : !isB2B ? `, ${formatCurrency(activeUnitPrice * quantity)}` : ''}`}
               style={styles.barButton}
             />
           </>

@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Share, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,13 +9,15 @@ import type { Order } from '@/api/types';
 import { useAuth } from '@/auth/useAuth';
 import { company } from '@/config/env';
 import { useReduceMotion } from '@/hooks/use-reduce-motion';
-import { Button, ErrorState, Skeleton } from '@/src/components/ui';
+import { Button, ErrorState, Skeleton, Toast } from '@/src/components/ui';
 import { colors, font, motion, radii, screenPaddingX, space, textStyles } from '@/src/theme';
+import { showAlert } from '@/utils/alert';
 import { formatCurrency } from '@/utils/format';
 import { shareInvoicePdf } from '@/utils/invoicePdf';
 
 function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function invoiceShareText(order: Order): string {
@@ -49,6 +51,7 @@ export default function InvoiceScreen() {
   const reduceMotion = useReduceMotion();
   const { data: order, isLoading, isError, error, refetch } = useOrder(id);
   const [exporting, setExporting] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const downloadPdf = async () => {
     if (!order) return;
@@ -56,9 +59,34 @@ export default function InvoiceScreen() {
     try {
       await shareInvoicePdf(order, dealer);
     } catch (err) {
-      Alert.alert("Couldn't create the PDF", err instanceof Error ? err.message : 'Please try again.');
+      showAlert("Couldn't create the PDF", err instanceof Error ? err.message : 'Please try again.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const shareText = async () => {
+    if (!order) return;
+    const message = invoiceShareText(order);
+    if (Platform.OS === 'web') {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.share) {
+          await navigator.share({ title: `Invoice ${order.invoice?.invoiceNumber ?? ''}`, text: message });
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(message);
+          setToastMessage('Invoice copied to clipboard');
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+    try {
+      await Share.share({ message });
+    } catch {
+      // Dismissed or unavailable.
     }
   };
 
@@ -97,7 +125,14 @@ export default function InvoiceScreen() {
 
   const igst = invoice.igstAmount ?? 0;
   const hasSplit = igst > 0 || (invoice.cgstAmount ?? 0) > 0 || (invoice.sgstAmount ?? 0) > 0;
-  const billToLocation = [dealer?.city, dealer?.state, dealer?.pincode].filter(Boolean).join(', ');
+  const isB2BOrder = order.channel ? order.channel === 'B2B' : !!order.dealerId;
+  const billToDealer = isB2BOrder ? dealer : null;
+  const billToName = billToDealer?.companyName || order.deliveryName || 'Customer';
+  const billToAddress = billToDealer?.address ?? order.shippingAddress;
+  const billToPhone = billToDealer?.phone ?? order.deliveryPhone;
+  const billToLocation = billToDealer
+    ? [billToDealer.city, billToDealer.state, billToDealer.pincode].filter(Boolean).join(', ')
+    : [order.deliveryCity, order.deliveryState, order.deliveryPincode].filter(Boolean).join(', ');
 
   return (
     <View style={styles.screen}>
@@ -137,13 +172,13 @@ export default function InvoiceScreen() {
               Bill to
             </Text>
             <Text style={styles.partyName} maxFontSizeMultiplier={1.2}>
-              {dealer?.companyName ?? order.deliveryName}
+              {billToName}
             </Text>
-            {!!dealer?.ownerName && <Line>{dealer.ownerName}</Line>}
-            {!!dealer?.address && <Line>{dealer.address}</Line>}
+            {!!billToDealer?.ownerName && <Line>{billToDealer.ownerName}</Line>}
+            {!!billToAddress && <Line>{billToAddress}</Line>}
             {!!billToLocation && <Line>{billToLocation}</Line>}
-            {!!dealer?.gstNumber && <Line>{`GST: ${dealer.gstNumber}`}</Line>}
-            {!!dealer?.phone && <Line>{`Phone: ${dealer.phone}`}</Line>}
+            {!!billToDealer?.gstNumber && <Line>{`GST: ${billToDealer.gstNumber}`}</Line>}
+            {!!billToPhone && <Line>{`Phone: ${billToPhone}`}</Line>}
             {!!invoice.placeOfSupply && <Line>{`Place of supply: ${invoice.placeOfSupply}`}</Line>}
           </View>
 
@@ -233,9 +268,10 @@ export default function InvoiceScreen() {
           label="Share as text"
           variant="secondary"
           style={styles.barButton}
-          onPress={() => Share.share({ message: invoiceShareText(order) })}
+          onPress={shareText}
         />
       </View>
+      {toastMessage && <Toast message={toastMessage} onHide={() => setToastMessage(null)} />}
     </View>
   );
 }

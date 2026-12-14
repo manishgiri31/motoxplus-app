@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCategories } from '@/api/hooks/useCategories';
 import { useDealerSummary } from '@/api/hooks/useDealerSummary';
 import { useProducts } from '@/api/hooks/useProducts';
+import { useVehicleTaxonomy } from '@/api/hooks/useVehicles';
 import type { Product } from '@/api/types';
 import { useAuth } from '@/auth/useAuth';
 import { BannerCarousel, type BannerSlide } from '@/components/BannerCarousel';
@@ -14,6 +15,8 @@ import { ChevronRight } from '@/components/icons/ChevronRight';
 import { MapPin } from '@/components/icons/MapPin';
 import { dealerStatusBadgeTone, dealerStatusLabel } from '@/constants/dealerStatus';
 import { useLightStatusBar } from '@/hooks/use-light-status-bar';
+import { useVehicleFilter } from '@/providers/VehicleFilterProvider';
+import { WorkspaceSwitcher } from '@/src/components/account/WorkspaceSwitcher';
 import { CategoryRail, CategoryRailSkeleton } from '@/src/components/catalog/CategoryRail';
 import { MoreSection } from '@/src/components/home/MoreSection';
 import { NotificationBell } from '@/src/components/home/NotificationBell';
@@ -24,11 +27,14 @@ import { SectionError } from '@/src/components/home/SectionError';
 import { SectionHeader } from '@/src/components/home/SectionHeader';
 import { StatGrid } from '@/src/components/home/StatGrid';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
+import { ActiveFilterBar } from '@/src/components/vehicle/ActiveFilterBar';
+import { SegmentGrid } from '@/src/components/vehicle/SegmentGrid';
 import { VehiclePickerCard } from '@/src/components/vehicle/VehiclePickerCard';
 import { alpha, colors, font, screenPaddingX, space, textStyles } from '@/src/theme';
 import { FREE_DELIVERY_THRESHOLD } from '@/utils/cartTotals';
 import { discountPercent, formatCurrency } from '@/utils/format';
 import { HapticService } from '@/utils/haptics';
+import { filterProductsBySegmentAndVehicle, getSegmentDefinition, resolveBrandSlug } from '@/utils/vehicleSegments';
 
 // No banner API exists on the backend — these are static, client-side
 // promo slides. Module-level so BannerCarousel's props stay referentially
@@ -37,7 +43,7 @@ const PROMO_SLIDES: BannerSlide[] = [
   {
     id: 'genuine-parts',
     tone: 'brand',
-    eyebrow: 'Genuine parts, direct to dealer',
+    eyebrow: 'Genuine parts, direct from MotoXPlus',
     title: 'Order in minutes,\ndelivered nationwide.',
     cta: 'Shop now',
     onPress: () => router.push('/(tabs)/categories'),
@@ -78,10 +84,23 @@ function Block({ children }: { children: ReactNode }) {
 }
 
 export default function HomeScreen() {
-  const { user, dealer } = useAuth();
+  const { user, dealer, customer, activeMode, canSwitchWorkspace } = useAuth();
+  const isB2B = activeMode === 'B2B';
   const insets = useSafeAreaInsets();
+  const { selectedSegment, selectedBrand, selectedVehicle, selectedSection, hasActiveFilter } = useVehicleFilter();
+  const taxonomyQuery = useVehicleTaxonomy();
+  const taxonomyBrands = taxonomyQuery.data?.brands;
   const summaryQuery = useDealerSummary();
-  const productsQuery = useProducts({ pageSize: 20 });
+  const brandSlug = resolveBrandSlug(selectedBrand);
+  const hasVehicleScope = selectedSegment !== 'ALL' || !!brandSlug || !!selectedVehicle?.slug;
+  const productsQuery = useProducts({
+    pageSize: 20,
+    segment: selectedSegment !== 'ALL' ? selectedSegment : undefined,
+    brand: brandSlug,
+    vehicle: selectedVehicle?.slug,
+    variant: selectedVehicle?.variantSlug,
+    section: hasVehicleScope ? selectedSection?.slug : undefined,
+  });
   const categoriesQuery = useCategories();
   useLightStatusBar();
 
@@ -89,13 +108,41 @@ export default function HomeScreen() {
 
   const { summary } = summaryQuery;
 
-  const products = useMemo(() => productsQuery.data?.products ?? [], [productsQuery.data]);
+  const rawProducts = useMemo(() => productsQuery.data?.products ?? [], [productsQuery.data]);
+  const products = useMemo(
+    () =>
+      filterProductsBySegmentAndVehicle(
+        rawProducts,
+        {
+          segment: selectedSegment,
+          brand: selectedBrand,
+          vehicle: selectedVehicle,
+          serverFiltered: hasVehicleScope,
+        },
+        taxonomyBrands
+      ),
+    [hasVehicleScope, rawProducts, selectedBrand, selectedSegment, selectedVehicle, taxonomyBrands]
+  );
   const offers = useMemo(
-    () => products.filter((p) => discountPercent(p.price, p.mrp) !== null).slice(0, 10),
-    [products]
+    () =>
+      products
+        .filter((p) => {
+          if (isB2B) return discountPercent(p.price, p.mrp) !== null;
+          return p.mrp != null && p.mrp > 0;
+        })
+        .slice(0, 10),
+    [isB2B, products]
   );
   const offerIds = useMemo(() => new Set(offers.map((p) => p.id)), [offers]);
   const recommended = useMemo(() => products.filter((p) => !offerIds.has(p.id)).slice(0, 10), [products, offerIds]);
+  const activeSegmentLabel = getSegmentDefinition(selectedSegment)?.label;
+  const offersTitle = hasActiveFilter
+    ? selectedVehicle
+      ? `Parts for ${selectedBrand ? `${selectedBrand.name} ` : ''}${selectedVehicle.name}`
+      : activeSegmentLabel
+        ? `${activeSegmentLabel} parts`
+        : "Today's offers"
+    : "Today's offers";
 
   // A manual pull spins the indicator until all three queries settle; background
   // refetches don't.
@@ -120,10 +167,13 @@ export default function HomeScreen() {
       ? router.push(`/order/${summary.paymentDueOrderId}`)
       : goToActiveOrders();
 
-  const displayName = user?.name ?? dealer?.ownerName ?? 'Dealer';
+  const displayName = user?.name ?? (isB2B ? dealer?.ownerName : undefined) ?? (isB2B ? 'Dealer' : 'Customer');
   const greeting = greetingForHour(new Date().getHours());
   const categories = categoriesQuery.data ?? [];
-  const deliverTo = [dealer?.city, dealer?.pincode].filter(Boolean).join(' ');
+  const deliverTargetName = isB2B ? dealer?.companyName ?? displayName : displayName;
+  const deliverTo = isB2B
+    ? [dealer?.city, dealer?.pincode].filter(Boolean).join(' ')
+    : [customer?.deliveryCity, customer?.deliveryPincode].filter(Boolean).join(' ');
 
   return (
     <View style={styles.screen}>
@@ -161,22 +211,25 @@ export default function HomeScreen() {
           <NotificationBell color={colors.white} onPress={() => router.push('/notifications')} />
         </View>
 
-        {/* 1 — sticky search band */}
-        <View style={styles.searchBand}>
-          <SearchPill tone="onAccent" onPress={() => router.push('/search')} />
+        {/* 1 — sticky search + persistent active vehicle/segment quick-filter bar */}
+        <View style={styles.stickyHeaderWrap}>
+          <View style={styles.searchBand}>
+            <SearchPill tone="onAccent" onPress={() => router.push('/search')} />
+          </View>
+          <ActiveFilterBar tone="onAccent" />
         </View>
 
         {/* 2 — deliver-to strip */}
         <Pressable
           onPress={() => router.push('/profile')}
           accessibilityRole="button"
-          accessibilityLabel={`Deliver to ${dealer?.companyName ?? displayName}${deliverTo ? `, ${deliverTo}` : ''}. Opens your profile.`}
+          accessibilityLabel={`Deliver to ${deliverTargetName}${deliverTo ? `, ${deliverTo}` : ''}. Opens your profile.`}
           style={({ pressed }) => [styles.deliver, pressed && styles.pressed]}
         >
           <MapPin size={16} color={colors.white} />
           <Text style={styles.deliverText} numberOfLines={1} maxFontSizeMultiplier={1.2}>
             {'Deliver to '}
-            <Text style={styles.deliverStrong}>{dealer?.companyName ?? displayName}</Text>
+            <Text style={styles.deliverStrong}>{deliverTargetName}</Text>
             {deliverTo ? ` · ${deliverTo}` : ''}
           </Text>
           <ChevronRight size={16} color={colors.white} />
@@ -184,6 +237,17 @@ export default function HomeScreen() {
 
         {/* 3 — content blocks */}
         <View style={styles.blocks}>
+          {canSwitchWorkspace && (
+            <View style={styles.switcherBlock}>
+              <WorkspaceSwitcher compact />
+            </View>
+          )}
+
+          {/* Upfront 2x2 Vehicle Segment Grid */}
+          <Block>
+            <SegmentGrid />
+          </Block>
+
           {(categoriesQuery.isLoading || categoriesQuery.isError || categories.length > 0) && (
             <Block>
               <SectionHeader
@@ -207,11 +271,12 @@ export default function HomeScreen() {
           {railVisible(offers, productsQuery.isLoading, productsQuery.isError) && (
             <Block>
               <ProductRail
-                title="Today's offers"
+                title={offersTitle}
                 products={offers}
                 loading={productsQuery.isLoading}
                 error={productsQuery.isError}
                 onRetry={() => productsQuery.refetch()}
+                onSeeAll={hasActiveFilter ? () => router.push('/(tabs)/categories') : undefined}
               />
             </Block>
           )}
@@ -223,12 +288,25 @@ export default function HomeScreen() {
           <Block>
             <View style={styles.accountHead}>
               <SectionHeader title="Your account" />
-              {dealer && (
+              {isB2B && dealer ? (
                 <View style={styles.statusLine}>
-                  <StatusBadge label={dealerStatusLabel[dealer.status]} tone={dealerStatusBadgeTone[dealer.status]} />
+                  <StatusBadge
+                    label={dealerStatusLabel[dealer.status] ?? dealer.status}
+                    tone={dealerStatusBadgeTone[dealer.status] ?? 'neutral'}
+                  />
                   <Text style={styles.credit} numberOfLines={1} maxFontSizeMultiplier={1.2}>
                     {`Credit limit ${formatCurrency(dealer.creditLimit)}`}
                   </Text>
+                </View>
+              ) : (
+                <View style={styles.statusLine}>
+                  <StatusBadge label="Personal · B2C" tone="neutral" />
+                  {dealer && (
+                    <StatusBadge
+                      label={`Dealer: ${dealerStatusLabel[dealer.status] ?? dealer.status}`}
+                      tone={dealerStatusBadgeTone[dealer.status] ?? 'neutral'}
+                    />
+                  )}
                 </View>
               )}
             </View>
@@ -283,7 +361,11 @@ export default function HomeScreen() {
           )}
 
           <Block>
-            <MoreSection recentOrders={summary.recentOrders.slice(0, 5)} recommended={recommended} />
+            <MoreSection
+              recentOrders={summary.recentOrders.slice(0, 5)}
+              recommended={recommended}
+              showDealerUpgrade={!isB2B && !dealer}
+            />
           </Block>
         </View>
       </Animated.ScrollView>
@@ -311,6 +393,7 @@ const styles = StyleSheet.create({
   greet: { ...font(400), fontSize: 14, lineHeight: 18, color: alpha(colors.white, 0.85) },
   name: { ...font(700), fontSize: 22, lineHeight: 28, letterSpacing: -0.4, color: colors.white },
 
+  stickyHeaderWrap: { backgroundColor: colors.accent },
   searchBand: { paddingHorizontal: screenPaddingX, paddingTop: space.sm, paddingBottom: space.md, backgroundColor: colors.accent },
 
   deliver: {
@@ -326,6 +409,7 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.8 },
 
   blocks: { gap: space.sm, paddingTop: space.sm },
+  switcherBlock: { paddingHorizontal: screenPaddingX },
   block: { backgroundColor: colors.white, paddingVertical: space.lg, gap: space.sm },
 
   accountHead: { gap: 2 },

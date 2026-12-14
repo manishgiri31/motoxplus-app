@@ -57,7 +57,8 @@ const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
   const count = order.items.length;
   const itemsLabel = `${count} ${count === 1 ? 'item' : 'items'}`;
   const date = formatDate(order.createdAt);
-  const status = orderStatusLabel[order.status];
+  const status = orderStatusLabel[order.status] ?? order.status;
+  const statusTone = orderStatusBadgeTone[order.status] ?? 'neutral';
   const paymentDue = order.paymentType !== 'COD' && order.status === 'PENDING' && order.amountDue > 0;
 
   // Lead with what was bought, like a marketplace order list: the first part's
@@ -82,7 +83,7 @@ const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
         <Text style={styles.orderNumber} numberOfLines={1} maxFontSizeMultiplier={1.2}>
           {`#${order.orderNumber}`}
         </Text>
-        <StatusBadge label={status} tone={orderStatusBadgeTone[order.status]} />
+        <StatusBadge label={status} tone={statusTone} />
       </View>
       <View style={styles.productRow}>
         <Image source={getImageSource(firstImage?.imageUrl)} style={styles.thumb} contentFit="contain" cachePolicy="memory-disk" />
@@ -91,7 +92,7 @@ const OrderCard = memo(function OrderCard({ order }: { order: Order }) {
             {productLine}
           </Text>
           <Text style={styles.meta} maxFontSizeMultiplier={1.2}>
-            {`${date} · ${itemsLabel}`}
+            {`${date} · ${itemsLabel}${order.channel ? ` · ${order.channel}` : ''}${order.paymentType === 'COD' ? ' · COD' : ''}`}
           </Text>
         </View>
       </View>

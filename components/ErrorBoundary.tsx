@@ -43,7 +43,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <Text style={styles.body}>
             The app hit an unexpected error. Try again, or restart the app if it keeps happening.
           </Text>
-          <Button label="Try again" onPress={this.reset} />
+          <Button label="Try again" variant="primary" onPress={this.reset} />
         </SafeAreaView>
       );
     }

@@ -50,7 +50,14 @@ export function buildInvoiceHtml(order: Order, dealer: Dealer | null): string {
          <div class="line sub"><span>SGST</span><span>${esc(formatCurrency(invoice.sgstAmount ?? 0))}</span></div>`
     : '';
 
-  const cityLine = [dealer?.city, dealer?.state, dealer?.pincode].filter(Boolean).join(', ');
+  const isB2BOrder = order.channel ? order.channel === 'B2B' : !!order.dealerId;
+  const billToDealer = isB2BOrder ? dealer : null;
+  const billToName = billToDealer?.companyName || order.deliveryName || 'Customer';
+  const billToAddress = billToDealer?.address ?? order.shippingAddress;
+  const billToPhone = billToDealer?.phone ?? order.deliveryPhone;
+  const cityLine = billToDealer
+    ? [billToDealer.city, billToDealer.state, billToDealer.pincode].filter(Boolean).join(', ')
+    : [order.deliveryCity, order.deliveryState, order.deliveryPincode].filter(Boolean).join(', ');
 
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -99,12 +106,12 @@ export function buildInvoiceHtml(order: Order, dealer: Dealer | null): string {
   <div class="parties">
     <div>
       <div class="label">Bill to</div>
-      <div class="name">${esc(dealer?.companyName ?? order.deliveryName)}</div>
-      ${dealer?.ownerName ? `<div>${esc(dealer.ownerName)}</div>` : ''}
-      ${dealer?.address ? `<div>${esc(dealer.address)}</div>` : ''}
+      <div class="name">${esc(billToName)}</div>
+      ${billToDealer?.ownerName ? `<div>${esc(billToDealer.ownerName)}</div>` : ''}
+      ${billToAddress ? `<div>${esc(billToAddress)}</div>` : ''}
       ${cityLine ? `<div>${esc(cityLine)}</div>` : ''}
-      ${dealer?.gstNumber ? `<div>GST: ${esc(dealer.gstNumber)}</div>` : ''}
-      ${dealer?.phone ? `<div>Phone: ${esc(dealer.phone)}</div>` : ''}
+      ${billToDealer?.gstNumber ? `<div>GST: ${esc(billToDealer.gstNumber)}</div>` : ''}
+      ${billToPhone ? `<div>Phone: ${esc(billToPhone)}</div>` : ''}
       ${invoice.placeOfSupply ? `<div class="muted">Place of supply: ${esc(invoice.placeOfSupply)}</div>` : ''}
     </div>
   </div>

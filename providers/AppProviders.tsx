@@ -4,6 +4,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 
 import { AuthProvider } from '@/auth/AuthProvider';
 import { queryClient } from './queryClient';
+import { VehicleFilterProvider } from './VehicleFilterProvider';
 
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
@@ -11,7 +12,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
     // keyboard-controller tracks it instead (KeyboardAwareScrollView etc.).
     <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>{children}</AuthProvider>
+        <AuthProvider>
+          <VehicleFilterProvider>{children}</VehicleFilterProvider>
+        </AuthProvider>
       </QueryClientProvider>
     </KeyboardProvider>
   );

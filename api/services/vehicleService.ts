@@ -11,7 +11,7 @@ import type { VehicleTaxonomyResponse } from '../types';
 // not id, so this doesn't need to line up with real database cuids.
 import vehicleTaxonomySnapshot from '@/constants/vehicleTaxonomySnapshot.json';
 
-const CACHE_KEY = 'mx_vehicle_taxonomy_cache_v1';
+const CACHE_KEY = 'mx_vehicle_taxonomy_cache_v2';
 
 interface TaxonomyCacheEntry {
   etag: string | null;

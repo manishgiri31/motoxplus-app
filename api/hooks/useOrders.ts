@@ -55,6 +55,7 @@ export function useCreateOrder() {
       // Server clears the cart and creates the order as a side effect of this call.
       queryClient.invalidateQueries({ queryKey: queryKeys.cart.detail() });
       queryClient.invalidateQueries({ queryKey: ['orders', 'list'] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.orders.all() });
     },
   });
 }

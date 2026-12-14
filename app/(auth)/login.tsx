@@ -248,7 +248,7 @@ export default function LoginScreen() {
 
   return (
     <AuthScreen>
-      <AuthHeading title="Sign in" subtitle="For MOTOXPLUS dealers." />
+      <AuthHeading title="Sign in" subtitle="Sign in to MOTOXPLUS as a customer or dealer." />
 
       <View style={authStyles.fields}>
         <AuthField
@@ -321,7 +321,7 @@ export default function LoginScreen() {
           New to MOTOXPLUS?
         </Text>
         <LinkText bold onPress={() => router.push('/(auth)/register')}>
-          Apply for a dealer account
+          Create an account
         </LinkText>
       </AuthFooter>
     </AuthScreen>

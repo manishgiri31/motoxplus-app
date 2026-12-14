@@ -16,7 +16,7 @@ export function useProducts(params: ProductListParams = {}) {
   });
 }
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 20;
 
 export function useInfiniteProducts(params: Omit<ProductListParams, 'page' | 'pageSize'> = {}) {
   return useInfiniteQuery({

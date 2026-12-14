@@ -10,3 +10,11 @@ export function useCategories() {
     staleTime: 5 * 60_000,
   });
 }
+
+export function usePartCategories() {
+  return useQuery({
+    queryKey: queryKeys.categories.partGroups(),
+    queryFn: categoryService.partCategories,
+    staleTime: 10 * 60_000,
+  });
+}

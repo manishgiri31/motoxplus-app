@@ -4,10 +4,23 @@ import { createContext, useCallback, useEffect, useMemo, useRef, useState, type 
 import { AppState } from 'react-native';
 
 import { authService, type LoginPayload } from '@/api/services/authService';
-import type { AuthUser, Dealer, LoginOtpPayload, LoginResponse } from '@/api/types';
+import type {
+  AuthUser,
+  CustomerProfile,
+  CustomerType,
+  Dealer,
+  LoginOtpPayload,
+  LoginResponse,
+  WorkspaceRole,
+} from '@/api/types';
 import { registerPushToken, unregisterPushToken } from '@/hooks/use-push-notifications';
 import { confirmAction } from '@/utils/alert';
-import { canAccessDealerApp, DealerAccessDeniedError } from './access';
+import {
+  canAccessApp,
+  DealerAccessDeniedError,
+  getAvailableWorkspaces,
+  getWorkspaceMode,
+} from './access';
 import { onAuthFailure, onVerificationRequired } from './authEvents';
 import { secureStorage } from './secureStorage';
 import { sessionCache } from './sessionCache';
@@ -16,9 +29,14 @@ import { isSessionRejection } from './sessionPolicy';
 interface AuthContextValue {
   user: AuthUser | null;
   dealer: Dealer | null;
+  customer: CustomerProfile | null;
+  activeMode: CustomerType;
+  availableWorkspaces: WorkspaceRole[];
+  canSwitchWorkspace: boolean;
+  isSwitchingWorkspace: boolean;
   isLoading: boolean;
   isAuthenticated: boolean;
-  // Set when a resolved (user, dealer) pair failed canAccessDealerApp() —
+  // Set when a resolved (user, dealer) pair failed canAccessApp() —
   // either at login or while restoring a session on cold start. The login
   // screen watches this to redirect to the Access Denied screen; it never
   // needs to inspect role/status itself.
@@ -34,6 +52,7 @@ interface AuthContextValue {
   retryConnection: () => Promise<void>;
   login: (payload: LoginPayload) => Promise<void>;
   loginWithOtp: (payload: LoginOtpPayload) => Promise<void>;
+  switchWorkspace: (workspace: WorkspaceRole) => Promise<void>;
   logout: () => Promise<void>;
   logoutAllDevices: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -44,6 +63,8 @@ export const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [dealer, setDealer] = useState<Dealer | null>(null);
+  const [customer, setCustomer] = useState<CustomerProfile | null>(null);
+  const [isSwitchingWorkspace, setIsSwitchingWorkspace] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [accessDenied, setAccessDenied] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -65,6 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pushTokenRef.current = null;
     setUser(null);
     setDealer(null);
+    setCustomer(null);
     setIsOffline(false);
     setConnectionError(false);
     // Otherwise a second dealer signing in on the same device is served the
@@ -82,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pushTokenRef.current = null;
       setUser(null);
       setDealer(null);
+      setCustomer(null);
       setIsOffline(false);
       setConnectionError(false);
       queryClient.clear();
@@ -120,26 +143,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Checks the stored tokens with GET /mobile/auth/me and applies the result.
   const verifySession = useCallback(async () => {
     try {
-      const { user: meUser, dealer: meDealer } = await authService.me();
+      const me = await authService.me();
+      const { user: meUser, dealer: meDealer } = me;
+      const meCustomer = me.customer ?? meUser.customer ?? null;
       // Signed out while this request was in flight (background check on
       // cold start): don't bring the account back.
       if (!(await secureStorage.getTokens().catch(() => null))) return;
-      // A previously-issued token can outlive an approval being revoked, a
-      // role change, or simply belong to a non-dealer account — re-check
-      // on every cold start rather than trusting the token alone. This is
-      // a real rejection (valid token, disallowed account), so surface it
-      // via accessDenied rather than silently dropping back to a blank
-      // login screen.
-      if (!canAccessDealerApp(meUser, meDealer)) {
+      if (!canAccessApp(meUser, meDealer)) {
         await clearSession();
         setAccessDenied(true);
         return;
       }
       setUser(meUser);
       setDealer(meDealer);
+      setCustomer(meCustomer);
       setIsOffline(false);
       setConnectionError(false);
-      sessionCache.set(meUser, meDealer);
+      sessionCache.set(meUser, meDealer, meCustomer);
       // Fire-and-forget: refreshes the registered token on every cold
       // start (Expo push tokens can occasionally rotate on reinstall) —
       // never awaited, so a slow/denied permission prompt can't delay
@@ -159,9 +179,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Network error, timeout, 5xx, malformed body: the session may well
       // be fine. Keep the tokens and show the last confirmed account.
       const cached = await sessionCache.get();
-      if (cached && canAccessDealerApp(cached.user, cached.dealer)) {
+      if (cached && canAccessApp(cached.user, cached.dealer)) {
         setUser(cached.user);
         setDealer(cached.dealer);
+        setCustomer(cached.customer ?? cached.user.customer ?? null);
         setIsOffline(true);
         setConnectionError(false);
       } else {
@@ -198,9 +219,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (opts?.showCachedFirst) {
       const cached = await sessionCache.get();
-      if (cached && canAccessDealerApp(cached.user, cached.dealer)) {
+      if (cached && canAccessApp(cached.user, cached.dealer)) {
         setUser(cached.user);
         setDealer(cached.dealer);
+        setCustomer(cached.customer ?? cached.user.customer ?? null);
         void verifySession();
         return;
       }
@@ -240,18 +262,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isOffline, restoreSession]);
 
   // Shared tail of every sign-in method (password, one-time code): the same
-  // dealer gate, token persistence and push registration.
+  // access gate, token persistence and push registration.
   const completeLogin = useCallback(async (res: LoginResponse) => {
-    if (!canAccessDealerApp(res.user, res.dealer)) {
+    if (!canAccessApp(res.user, res.dealer)) {
       // Do not persist tokens for a disallowed account, even briefly.
       setAccessDenied(true);
       throw new DealerAccessDeniedError();
     }
+    const nextCustomer = res.customer ?? res.user.customer ?? null;
     setAccessDenied(false);
     await secureStorage.setTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
-    sessionCache.set(res.user, res.dealer);
+    sessionCache.set(res.user, res.dealer, nextCustomer);
     setUser(res.user);
     setDealer(res.dealer);
+    setCustomer(nextCustomer);
     setIsOffline(false);
     setConnectionError(false);
     // Fire-and-forget, same reasoning as the cold-start path above — a
@@ -281,27 +305,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await clearSession();
   }, [clearSession]);
 
-  // Re-resolves the current (user, dealer) pair through the same gate as
-  // login/session-restore. Not called anywhere today, but any future caller
-  // (e.g. a "refresh after profile edit" action) inherits the access check
-  // for free rather than needing to remember to add it.
+  // Re-resolves the current user/profile through the same access gate as
+  // login/session-restore.
   const refreshUser = useCallback(async () => {
-    const { user: meUser, dealer: meDealer } = await authService.me();
-    if (!canAccessDealerApp(meUser, meDealer)) {
+    const me = await authService.me();
+    const { user: meUser, dealer: meDealer } = me;
+    const meCustomer = me.customer ?? meUser.customer ?? null;
+    if (!canAccessApp(meUser, meDealer)) {
       await clearSession();
       setAccessDenied(true);
       return;
     }
-    sessionCache.set(meUser, meDealer);
+    sessionCache.set(meUser, meDealer, meCustomer);
     setUser(meUser);
     setDealer(meDealer);
+    setCustomer(meCustomer);
     setIsOffline(false);
   }, [clearSession]);
+
+  const switchWorkspace = useCallback(
+    async (workspace: WorkspaceRole) => {
+      if (isSwitchingWorkspace) return;
+      setIsSwitchingWorkspace(true);
+      try {
+        await authService.switchWorkspace(workspace);
+        try {
+          await refreshUser();
+        } catch (err) {
+          if (isSessionRejection(err)) {
+            await clearSession();
+            throw new Error('Workspace switched. Please sign in again to refresh your session.');
+          }
+          throw err;
+        }
+        // Refresh prices, cart, orders, shipping quotes, and profile for the active workspace.
+        await queryClient.invalidateQueries();
+      } finally {
+        setIsSwitchingWorkspace(false);
+      }
+    },
+    [clearSession, isSwitchingWorkspace, queryClient, refreshUser]
+  );
+
+  const activeMode = useMemo(() => getWorkspaceMode(user, dealer), [user, dealer]);
+  const availableWorkspaces = useMemo(() => getAvailableWorkspaces(user, dealer), [user, dealer]);
+  const canSwitchWorkspace = useMemo(
+    () =>
+      availableWorkspaces.length > 1 &&
+      (user?.role === 'DEALER' ? availableWorkspaces.includes('CUSTOMER') : availableWorkspaces.includes('DEALER')),
+    [availableWorkspaces, user?.role]
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
       dealer,
+      customer,
+      activeMode,
+      availableWorkspaces,
+      canSwitchWorkspace,
+      isSwitchingWorkspace,
       isLoading,
       isAuthenticated: !!user,
       accessDenied,
@@ -312,6 +375,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryConnection,
       login,
       loginWithOtp,
+      switchWorkspace,
       logout,
       logoutAllDevices,
       refreshUser,
@@ -319,6 +383,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       dealer,
+      customer,
+      activeMode,
+      availableWorkspaces,
+      canSwitchWorkspace,
+      isSwitchingWorkspace,
       isLoading,
       accessDenied,
       clearAccessDenied,
@@ -328,6 +397,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryConnection,
       login,
       loginWithOtp,
+      switchWorkspace,
       logout,
       logoutAllDevices,
       refreshUser,

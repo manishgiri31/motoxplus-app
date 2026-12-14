@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import type { AuthUser, Dealer } from '@/api/types';
+import type { AuthUser, CustomerType, Dealer } from '@/api/types';
 import { dealerStatusBadgeTone, dealerStatusLabel } from '@/constants/dealerStatus';
 import { StatusBadge } from '@/src/components/ui/StatusBadge';
 import { colors, font, radii, space, textStyles } from '@/src/theme';
@@ -9,6 +9,8 @@ import { colors, font, radii, space, textStyles } from '@/src/theme';
 export interface DealerProfileCardProps {
   user: AuthUser | null | undefined;
   dealer: Dealer | null | undefined;
+  /** Active shopping mode (B2C Customer vs B2B Dealer). */
+  activeMode?: CustomerType;
   /** Fallback when the session user has no name yet. */
   ownerName?: string;
 }
@@ -37,12 +39,12 @@ function VerifyCapsule({ label, href }: { label: string; href: '/verify-email' |
   );
 }
 
-// Dealer card at the top of Account: initials avatar (56), name (21pt), company
-// (14pt ink2) and verification state as small capsules. Unverified email or
-// mobile shows a warning capsule that opens the OTP screen.
-export function DealerProfileCard({ user, dealer, ownerName }: DealerProfileCardProps) {
+// Profile card at the top of Account: initials avatar (56), name (21pt),
+// company/account mode, and verification state as small capsules.
+export function DealerProfileCard({ user, dealer, activeMode, ownerName }: DealerProfileCardProps) {
+  const mode = activeMode ?? (user?.role === 'DEALER' ? 'B2B' : 'B2C');
   const name = user?.name ?? ownerName ?? dealer?.ownerName ?? '';
-  const company = dealer?.companyName;
+  const company = mode === 'B2B' ? dealer?.companyName : undefined;
 
   return (
     <View style={styles.card}>
@@ -58,7 +60,7 @@ export function DealerProfileCard({ user, dealer, ownerName }: DealerProfileCard
         </View>
         <View style={styles.text}>
           <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.2}>
-            {name || 'Dealer'}
+            {name || (mode === 'B2B' ? 'Dealer' : 'Customer')}
           </Text>
           {!!company && (
             <Text style={styles.company} numberOfLines={1} maxFontSizeMultiplier={1.2}>
@@ -74,7 +76,17 @@ export function DealerProfileCard({ user, dealer, ownerName }: DealerProfileCard
       </View>
 
       <View style={styles.capsules}>
-        {dealer && <StatusBadge label={dealerStatusLabel[dealer.status]} tone={dealerStatusBadgeTone[dealer.status]} />}
+        <StatusBadge label={mode === 'B2B' ? 'Dealer · B2B' : 'Customer · B2C'} tone="neutral" />
+        {dealer && (
+          <StatusBadge
+            label={
+              mode === 'B2C'
+                ? `Dealer: ${dealerStatusLabel[dealer.status] ?? dealer.status}`
+                : dealerStatusLabel[dealer.status] ?? dealer.status
+            }
+            tone={dealerStatusBadgeTone[dealer.status] ?? 'neutral'}
+          />
+        )}
         {user &&
           (user.emailVerified ? (
             <StatusBadge label="Email verified" tone="success" />

@@ -36,14 +36,13 @@ export default function AccessDeniedScreen() {
 
         <View style={styles.textBlock}>
           <Text accessibilityRole="header" aria-level={1} style={styles.title} maxFontSizeMultiplier={1.2}>
-            Dealer access required
+            Account access unavailable
           </Text>
           <Text style={styles.body} maxFontSizeMultiplier={1.2}>
-            This app is available only for approved MotoXPlus dealers.
+            This app is for MotoXPlus retail customers and approved dealers.
           </Text>
           <Text style={styles.detail} maxFontSizeMultiplier={1.2}>
-            {"If you've already applied, please wait until your application is approved.\n"}
-            {"If you haven't applied yet, you can submit a dealer application on our website."}
+            {"If your dealer application is still pending approval, suspended, or if you signed in with a staff/vendor account, please check your account status or apply on our website."}
           </Text>
         </View>
 

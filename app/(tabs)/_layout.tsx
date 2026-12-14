@@ -63,7 +63,7 @@ export default function TabLayout() {
       <Tabs.Screen
         name="categories"
         options={{
-          title: 'Categories',
+          title: 'Catalog',
           tabBarIcon: ({ color, focused }) => (
             <LayoutGrid size={iconSizes.tabBar} color={color} strokeWidth={focused ? iconStroke.selected : iconStroke.default} />
           ),

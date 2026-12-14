@@ -4,18 +4,22 @@ import { memo, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useAuth } from '@/auth/useAuth';
 import { useCategories } from '@/api/hooks/useCategories';
 import { useInfiniteProducts, useProductSearch } from '@/api/hooks/useProducts';
+import { useVehicleTaxonomy } from '@/api/hooks/useVehicles';
 import type { Category, Product, ProductSuggestion } from '@/api/types';
 import { SearchSuggestions } from '@/components/SearchSuggestions';
 import { Image } from '@/components/ui/Image';
 import { useGridColumns } from '@/hooks/use-grid-columns';
 import { useLightStatusBar } from '@/hooks/use-light-status-bar';
+import { useVehicleFilter } from '@/providers/VehicleFilterProvider';
 import { CatalogFilterSheet, type CatalogFilters } from '@/src/components/catalog/CatalogFilterSheet';
 import { CatalogProductCard } from '@/src/components/catalog/CatalogProductCard';
 import { SEARCH_PLACEHOLDER } from '@/src/components/home/SearchPill';
 import { EmptyState, Skeleton, SkeletonProductCard } from '@/src/components/ui';
 import { SearchBar } from '@/src/components/ui/SearchBar';
+import { ActiveFilterBar } from '@/src/components/vehicle/ActiveFilterBar';
 import { colors, font, radii, screenPaddingX, textStyles } from '@/src/theme';
 import { POPULAR_SEARCHES } from '@/constants/popularSearches';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
@@ -25,6 +29,7 @@ import { HapticService } from '@/utils/haptics';
 import { getImageSource } from '@/utils/image';
 import { applyCatalogFilters, brandsOf, defaultCatalogFilters, hasCatalogFilters } from '@/utils/catalogFilters';
 import { PRODUCT_SORT_OPTIONS } from '@/utils/sortProducts';
+import { filterProductsBySegmentAndVehicle, resolveBrandSlug } from '@/utils/vehicleSegments';
 
 const DEFAULT_FILTERS: CatalogFilters = defaultCatalogFilters();
 
@@ -89,6 +94,7 @@ function SuggestionSkeletons() {
 
 export default function SearchScreen() {
   useLightStatusBar();
+  const { activeMode } = useAuth();
   const columns = useGridColumns();
   const insets = useSafeAreaInsets();
   // ?q= opens straight onto the results for that text.
@@ -101,6 +107,14 @@ export default function SearchScreen() {
   const [submitted, setSubmitted] = useState(initialQuery.trim().length >= 2);
   const debouncedQuery = useDebouncedValue(query, 300);
   const selectedVehicle = useVehicleStore((s) => s.selectedVehicle);
+  const {
+    selectedSegment,
+    selectedBrand: activeBrandFilter,
+    selectedVehicle: activeVehicleFilter,
+    selectedSection: activeSectionFilter,
+  } = useVehicleFilter();
+  const taxonomyQuery = useVehicleTaxonomy();
+  const taxonomyBrands = taxonomyQuery.data?.brands;
 
   const recentSearches = useRecentSearchesStore((s) => s.queries);
   const recordSearch = useRecentSearchesStore((s) => s.record);
@@ -112,13 +126,38 @@ export default function SearchScreen() {
     [categoriesQuery.data]
   );
 
-  const suggestionsQuery = useProductSearch(debouncedQuery);
-  const resultsQuery = useInfiniteProducts({ search: debouncedQuery.trim().length >= 2 ? debouncedQuery : undefined });
-
   const [filters, setFilters] = useState<CatalogFilters>(DEFAULT_FILTERS);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+
+  const brandSlug = resolveBrandSlug(activeBrandFilter);
+  const hasVehicleScope = selectedSegment !== 'ALL' || !!brandSlug || !!activeVehicleFilter?.slug;
+  const suggestionsQuery = useProductSearch(debouncedQuery);
+  const resultsQuery = useInfiniteProducts({
+    search: debouncedQuery.trim().length >= 2 ? debouncedQuery : undefined,
+    segment: selectedSegment !== 'ALL' ? selectedSegment : undefined,
+    brand: brandSlug,
+    vehicle: activeVehicleFilter?.slug,
+    variant: activeVehicleFilter?.variantSlug,
+    section: hasVehicleScope ? activeSectionFilter?.slug : undefined,
+    sort: filters.sort !== 'popular' ? filters.sort : undefined,
+  });
+
   const fetchedResults = useMemo(() => resultsQuery.data?.pages.flatMap((p) => p.products) ?? [], [resultsQuery.data]);
-  const results = useMemo(() => applyCatalogFilters(fetchedResults, filters), [fetchedResults, filters]);
+  const segmentFilteredResults = useMemo(
+    () =>
+      filterProductsBySegmentAndVehicle(
+        fetchedResults,
+        {
+          segment: selectedSegment,
+          brand: activeBrandFilter,
+          vehicle: activeVehicleFilter,
+          serverFiltered: hasVehicleScope,
+        },
+        taxonomyBrands
+      ),
+    [activeBrandFilter, activeVehicleFilter, fetchedResults, hasVehicleScope, selectedSegment, taxonomyBrands]
+  );
+  const results = useMemo(() => applyCatalogFilters(segmentFilteredResults, filters, activeMode), [activeMode, segmentFilteredResults, filters]);
   const resultBrands = useMemo(() => brandsOf(fetchedResults), [fetchedResults]);
   const sortLabel = PRODUCT_SORT_OPTIONS.find((o) => o.value === filters.sort)?.label ?? 'Featured';
   const filterCategoryLabel = filters.categorySlug
@@ -198,6 +237,7 @@ export default function SearchScreen() {
       </View>
 
       <View style={styles.body}>
+      <ActiveFilterBar tone="surface" />
       {mode === 'idle' ? (
         <SearchSuggestions
           recentSearches={recentSearches}

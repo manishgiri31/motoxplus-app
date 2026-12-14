@@ -26,7 +26,7 @@ export default function WishlistScreen() {
   const columns = useGridColumns();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const { user, dealer } = useAuth();
+  const { user, dealer, activeMode } = useAuth();
   const isDealerApproved = canAccessDealerApp(user, dealer);
 
   // The wishlist itself is a device-local list (see stores/wishlistStore.ts)
@@ -70,7 +70,7 @@ export default function WishlistScreen() {
         keyExtractor={(item) => item.productId}
         renderItem={({ item }) => (
           <Animated.View exiting={FadeOut.duration(motion.duration.fast)} style={[styles.cell, { width: `${100 / columns}%` }]}>
-            <WishlistTile item={item} isDealerApproved={isDealerApproved} onNotify={setToastMessage} />
+            <WishlistTile item={item} isDealerApproved={isDealerApproved} mode={activeMode} onNotify={setToastMessage} />
           </Animated.View>
         )}
         contentContainerStyle={sortedItems.length === 0 ? styles.emptyContent : styles.listContent}

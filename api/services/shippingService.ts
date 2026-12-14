@@ -1,12 +1,14 @@
 import { apiClient } from '../client';
-import type { ShippingEstimatePayload, ShippingServiceabilityResponse } from '../types';
+import type {
+  B2CShippingQuotePayload,
+  DealerShippingQuotePayload,
+  ShippingEstimatePayload,
+  ShippingQuoteResponse,
+  ShippingServiceabilityResponse,
+} from '../types';
 
 export const shippingService = {
-  // POST /shipping/estimate — Delhivery rate calculation. Authenticated
-  // (Bearer works via the unified resolver). Checkout does NOT hard-block on
-  // this: the shipping charge shown is computed client-side by
-  // utils/cartTotals and re-computed authoritatively by POST /orders, so a
-  // slow/failed estimate never changes what the dealer is billed.
+  // POST /shipping/estimate — Delhivery rate calculation.
   estimate: (payload: ShippingEstimatePayload) =>
     apiClient.post('/shipping/estimate', payload).then((r) => r.data),
 
@@ -16,4 +18,12 @@ export const shippingService = {
     apiClient
       .get<ShippingServiceabilityResponse>('/shipping/serviceability', { params: { pincode } })
       .then((r) => r.data),
+
+  // B2C checkout shipping quote (CUSTOMER role).
+  b2cCheckoutQuote: (payload: B2CShippingQuotePayload) =>
+    apiClient.post<ShippingQuoteResponse>('/shipping/checkout-quote', payload).then((r) => r.data),
+
+  // B2B dealer checkout shipping quote (DEALER role).
+  dealerShippingQuote: (payload: DealerShippingQuotePayload) =>
+    apiClient.post<ShippingQuoteResponse>('/dealer/shipping-quote', payload).then((r) => r.data),
 };

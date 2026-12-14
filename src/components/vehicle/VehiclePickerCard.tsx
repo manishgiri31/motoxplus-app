@@ -8,9 +8,11 @@ import { Bike } from '@/components/icons/Bike';
 import { ChevronRight } from '@/components/icons/ChevronRight';
 import { iconSizes } from '@/components/icons/iconSizes';
 import { useFocusRing } from '@/hooks/use-focus-ring';
+import { useVehicleFilter } from '@/providers/VehicleFilterProvider';
 import { alpha, colors, font, radii, textStyles } from '@/src/theme';
 import { useVehicleStore } from '@/stores/vehicleStore';
 import { HapticService } from '@/utils/haptics';
+import { classifyModelSegment, filterTaxonomyBySegment, getSegmentDefinition } from '@/utils/vehicleSegments';
 
 import { Button } from '../ui/Button';
 import { Skeleton } from '../ui/Skeleton';
@@ -34,6 +36,7 @@ function formatVariantLabel(variant: VehicleTaxonomyVariant): string {
 export function VehiclePickerCard() {
   const setSelectedVehicle = useVehicleStore((s) => s.setSelectedVehicle);
   const stored = useVehicleStore((s) => s.selectedVehicle);
+  const { selectedSegment, setVehicle: setContextVehicle } = useVehicleFilter();
   const taxonomy = useVehicleTaxonomy();
 
   const [brandId, setBrandId] = useState<string | null>(stored?.brandId ?? null);
@@ -41,10 +44,22 @@ export function VehiclePickerCard() {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [openStep, setOpenStep] = useState<Step>(null);
 
-  const brands = useMemo(() => taxonomy.data?.brands ?? [], [taxonomy.data]);
+  const brands = useMemo(
+    () => filterTaxonomyBySegment(taxonomy.data?.brands ?? [], selectedSegment),
+    [selectedSegment, taxonomy.data]
+  );
   const brand = useMemo(() => brands.find((b) => b.id === brandId) ?? null, [brands, brandId]);
   const model = useMemo(() => brand?.models.find((m) => m.id === modelId) ?? null, [brand, modelId]);
   const variant = useMemo(() => model?.variants.find((v) => v.id === variantId) ?? null, [model, variantId]);
+
+  // Reset picker selection if active segment changes and current brand no longer matches.
+  useEffect(() => {
+    if (brandId && brands.length > 0 && !brands.some((b) => b.id === brandId)) {
+      setBrandId(null);
+      setModelId(null);
+      setVariantId(null);
+    }
+  }, [brandId, brands]);
 
   // Re-select the previously-chosen variant by slug once its model loads —
   // ids are stable but SelectedVehicle only persists the variant's slug.
@@ -64,12 +79,15 @@ export function VehiclePickerCard() {
     [model]
   );
 
-  const canSubmit = !!brand && !!model && !!variant;
+  const hasVariants = (model?.variants.length ?? 0) > 0;
+  const canSubmit = !!brand && !!model && (!hasVariants || !!variant);
 
   const handleSubmit = () => {
-    if (!brand || !model || !variant) return;
+    if (!brand || !model || (hasVariants && !variant)) return;
     HapticService.light();
-    const variantLabel = formatVariantLabel(variant);
+    const variantLabel = variant ? formatVariantLabel(variant) : '';
+    const variantSlug = variant?.slug ?? '';
+    const segment = classifyModelSegment(model);
     setSelectedVehicle({
       brandId: brand.id,
       brandName: brand.name,
@@ -77,20 +95,44 @@ export function VehiclePickerCard() {
       modelName: model.name,
       modelSlug: model.slug,
       variant: variantLabel,
-      variantSlug: variant.slug,
+      variantSlug,
     });
+    setContextVehicle(
+      {
+        id: model.id,
+        name: model.name,
+        slug: model.slug,
+        heroImage: model.heroImage ?? model.image ?? null,
+        variantSlug: variantSlug || undefined,
+        variantLabel: variantLabel || undefined,
+      },
+      {
+        brand: { id: brand.id, name: brand.name, slug: brand.slug, logoUrl: brand.logoUrl ?? brand.logo ?? null },
+        segment,
+      }
+    );
     router.push({
       pathname: '/vehicle-parts',
-      params: { vehicle: model.slug, variant: variant.slug, label: `${brand.name} ${model.name} · ${variantLabel}` },
+      params: {
+        vehicle: model.slug,
+        ...(variantSlug ? { variant: variantSlug } : {}),
+        label: variantLabel ? `${brand.name} ${model.name} · ${variantLabel}` : `${brand.name} ${model.name}`,
+      },
     });
   };
 
+  const activeSegmentLabel = getSegmentDefinition(selectedSegment)?.label;
   const header = (
     <View style={styles.header}>
       <Bike size={28} color={colors.white} />
-      <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.2}>
-        Shop by vehicle
-      </Text>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.title} accessibilityRole="header" maxFontSizeMultiplier={1.2}>
+          My Garage · Quick vehicle picker
+        </Text>
+        <Text style={styles.subtitle} maxFontSizeMultiplier={1.2}>
+          {activeSegmentLabel ? `Showing ${activeSegmentLabel} brands` : 'All 4 segments · Brand, model & parts'}
+        </Text>
+      </View>
     </View>
   );
 
@@ -133,8 +175,14 @@ export function VehiclePickerCard() {
         <SelectorRow title="Model" value={model?.name} disabled={!brand} onPress={() => setOpenStep('model')} />
         <SelectorRow
           title="Year · Variant"
-          value={variant ? formatVariantLabel(variant) : undefined}
-          disabled={!model}
+          value={
+            model && !hasVariants
+              ? 'All variants'
+              : variant
+                ? formatVariantLabel(variant)
+                : undefined
+          }
+          disabled={!model || !hasVariants}
           onPress={() => setOpenStep('variant')}
           last
         />
@@ -233,6 +281,7 @@ const styles = StyleSheet.create({
   },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   title: { ...textStyles.cardTitle, color: colors.white },
+  subtitle: { ...textStyles.caption, color: colors.onDarkMuted, marginTop: 2 },
   error: { alignItems: 'center', gap: 12, paddingVertical: 12 },
   errorText: { ...textStyles.callout, color: colors.onDarkMuted },
   skeletonRows: { gap: 4 },

@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View, useWindowDimensio
 
 import { useAddToCart } from '@/api/hooks/useCart';
 import { useProduct } from '@/api/hooks/useProducts';
+import type { CustomerType } from '@/api/types';
 import { Image } from '@/components/ui/Image';
 import { FilledHeart } from '@/src/components/account/FilledHeart';
 import { ProductPrice } from '@/src/components/catalog/ProductPrice';
@@ -16,6 +17,7 @@ import { isOutOfStock } from '@/utils/stock';
 export interface WishlistTileProps {
   item: WishlistItem;
   isDealerApproved: boolean;
+  mode?: CustomerType;
   onNotify: (message: string) => void;
 }
 
@@ -23,7 +25,12 @@ const NAME_LINES = 2;
 
 // A saved product: image, filled heart (tap to remove), name, price and a small
 // "Add to cart" pill. Live stock/MOQ comes from useProduct, as before.
-export const WishlistTile = memo(function WishlistTile({ item, isDealerApproved, onNotify }: WishlistTileProps) {
+export const WishlistTile = memo(function WishlistTile({
+  item,
+  isDealerApproved,
+  mode = 'B2B',
+  onNotify,
+}: WishlistTileProps) {
   const remove = useWishlistStore((s) => s.remove);
   const productQuery = useProduct(item.productId);
   const addToCart = useAddToCart();
@@ -32,13 +39,15 @@ export const WishlistTile = memo(function WishlistTile({ item, isDealerApproved,
 
   const product = productQuery.data;
   const soldOut = !!product && isOutOfStock(product);
-  const addDisabled = !product || soldOut;
+  const retailUnavailable = mode === 'B2C' && (product ? product.mrp == null || product.mrp <= 0 : item.mrp == null || item.mrp <= 0);
+  const addDisabled = !product || soldOut || retailUnavailable;
 
   const onAdd = () => {
-    if (!product) return;
+    if (!product || retailUnavailable) return;
     HapticService.light();
+    const qty = mode === 'B2B' ? Math.max(1, product.moq) : 1;
     addToCart.mutate(
-      { payload: { productId: item.productId, quantity: product.moq }, product },
+      { payload: { productId: item.productId, quantity: qty }, product },
       { onSuccess: () => onNotify('Added to cart') }
     );
   };
@@ -84,7 +93,7 @@ export const WishlistTile = memo(function WishlistTile({ item, isDealerApproved,
           {item.name}
         </Text>
         <View style={styles.price}>
-          <ProductPrice price={item.price} mrp={item.mrp} isDealerApproved={isDealerApproved} scale={scale} />
+          <ProductPrice price={item.price} mrp={item.mrp} isDealerApproved={isDealerApproved} mode={mode} scale={scale} />
         </View>
 
         <Pressable

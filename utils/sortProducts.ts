@@ -1,40 +1,82 @@
-import type { Product } from '@/api/types';
+import type { CustomerType, Product } from '@/api/types';
 
-// GET /api/products has no server-side `sort` param (see docs/api.md §4), so
-// this only reorders whatever pages have already been fetched into the
-// infinite-query cache — it can't produce a true global sort over products
-// not yet loaded. Fine for client-side re-ordering of what's on screen; a
-// real "sort the whole catalog" would need a backend `sort` param.
-export type ProductSortOption = 'default' | 'price-asc' | 'price-desc' | 'name-asc' | 'name-desc' | 'brand-asc';
+import { getUnitPriceForMode } from './cartTotals';
+
+// Aligns 1:1 with motoxplus-web `ProductSortKey`:
+//   popular | brand_asc | category_asc | price_asc | price_desc
+// `newest` maps to `popular` on the wire (and sorts loaded items by `createdAt` desc client-side).
+export type ProductSortOption =
+  | 'popular'
+  | 'price_asc'
+  | 'price_desc'
+  | 'newest'
+  | 'brand_asc'
+  | 'category_asc';
+
+export type ServerProductSortKey = 'popular' | 'brand_asc' | 'category_asc' | 'price_asc' | 'price_desc';
 
 export const PRODUCT_SORT_OPTIONS: { value: ProductSortOption; label: string }[] = [
-  { value: 'default', label: 'Featured' },
-  { value: 'price-asc', label: 'Price: Low to High' },
-  { value: 'price-desc', label: 'Price: High to Low' },
-  { value: 'name-asc', label: 'Name: A to Z' },
-  { value: 'name-desc', label: 'Name: Z to A' },
-  { value: 'brand-asc', label: 'Brand: A to Z' },
+  { value: 'popular', label: 'Popular' },
+  { value: 'price_asc', label: 'Price: Low to High' },
+  { value: 'price_desc', label: 'Price: High to Low' },
+  { value: 'newest', label: 'Newest' },
+  { value: 'brand_asc', label: 'Brand: A–Z' },
+  { value: 'category_asc', label: 'Part Category' },
 ];
 
-export function sortProducts(products: Product[], sort: ProductSortOption): Product[] {
-  if (sort === 'default') return products;
+export function toServerSortParam(sort: ProductSortOption | undefined): ServerProductSortKey {
+  switch (sort) {
+    case 'brand_asc':
+    case 'category_asc':
+    case 'price_asc':
+    case 'price_desc':
+      return sort;
+    case 'newest':
+    case 'popular':
+    default:
+      return 'popular';
+  }
+}
+
+export function sortProducts(
+  products: Product[],
+  sort: ProductSortOption,
+  mode: CustomerType = 'B2B'
+): Product[] {
+  if (sort === 'popular') return products;
 
   const sorted = [...products];
+  const priceOf = (p: Product) => getUnitPriceForMode(p, p.variants?.[0] ?? null, mode);
+
   switch (sort) {
-    case 'price-asc':
-      sorted.sort((a, b) => a.price - b.price);
+    case 'brand_asc':
+      sorted.sort(
+        (a, b) =>
+          (a.brand || '').localeCompare(b.brand || '') ||
+          (a.category?.name || '').localeCompare(b.category?.name || '') ||
+          a.name.localeCompare(b.name)
+      );
       break;
-    case 'price-desc':
-      sorted.sort((a, b) => b.price - a.price);
+    case 'category_asc':
+      sorted.sort(
+        (a, b) =>
+          (a.category?.name || '').localeCompare(b.category?.name || '') ||
+          (a.brand || '').localeCompare(b.brand || '') ||
+          a.name.localeCompare(b.name)
+      );
       break;
-    case 'name-asc':
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
+    case 'price_asc':
+      sorted.sort((a, b) => priceOf(a) - priceOf(b));
       break;
-    case 'name-desc':
-      sorted.sort((a, b) => b.name.localeCompare(a.name));
+    case 'price_desc':
+      sorted.sort((a, b) => priceOf(b) - priceOf(a));
       break;
-    case 'brand-asc':
-      sorted.sort((a, b) => a.brand.localeCompare(b.brand));
+    case 'newest':
+      sorted.sort((a, b) => {
+        const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
+        const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
+        return tb - ta;
+      });
       break;
   }
   return sorted;

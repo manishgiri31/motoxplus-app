@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import type { ComponentType } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,6 +14,7 @@ import { Package } from '@/components/icons/Package';
 import type { IconProps } from '@/components/icons/types';
 import { webOrigin } from '@/config/env';
 import { DealerProfileCard } from '@/src/components/account/DealerProfileCard';
+import { WorkspaceSwitcher } from '@/src/components/account/WorkspaceSwitcher';
 import { GroupedList, ListRow } from '@/src/components/ui/GroupedList';
 import { CompactTitleBar, LargeTitleHeader, useLargeTitleScroll } from '@/src/components/ui/LargeTitleHeader';
 import { colors, radii, screenPaddingX, sectionGap, space, textStyles } from '@/src/theme';
@@ -45,7 +46,7 @@ function ShortcutTile({ icon: Icon, label, onPress }: { icon: ComponentType<Icon
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const { scrollY, onScroll } = useLargeTitleScroll();
-  const { user, dealer, logout, logoutAllDevices } = useAuth();
+  const { user, dealer, activeMode, logout, logoutAllDevices } = useAuth();
   const { data: dealerAccount } = useDealerAccount();
 
   const confirmLogout = () => {
@@ -79,10 +80,11 @@ export default function AccountScreen() {
         <LargeTitleHeader title="Account" scrollY={scrollY} numberOfLines={1} />
 
         <View style={styles.section}>
-          <DealerProfileCard user={user} dealer={dealer} ownerName={dealerAccount?.ownerName} />
+          <DealerProfileCard user={user} dealer={dealer} activeMode={activeMode} ownerName={dealerAccount?.ownerName} />
 
-          {/* Marketplace-style shortcuts to the four places dealers go most.
-              Each appears only here, not again in the lists below. */}
+          <WorkspaceSwitcher />
+
+          {/* Shortcuts to the four places shoppers and dealers go most. */}
           <View style={styles.tiles}>
             <ShortcutTile icon={Package} label="Orders" onPress={() => router.push('/(tabs)/orders')} />
             <ShortcutTile icon={Heart} label="Wishlist" onPress={() => router.push('/wishlist')} />
@@ -92,7 +94,17 @@ export default function AccountScreen() {
 
           <GroupedList>
             <ListRow label="Profile" icon="user" iconColor={colors.link} onPress={() => router.push('/profile')} />
-            <ListRow label="Documents" icon="folder" iconColor={colors.warning} onPress={() => router.push('/documents')} />
+            {(activeMode === 'B2B' || !!dealer) && (
+              <ListRow label="Documents" icon="folder" iconColor={colors.warning} onPress={() => router.push('/documents')} />
+            )}
+            {activeMode === 'B2C' && !dealer && (
+              <ListRow
+                label="Apply for B2B Dealer Account"
+                icon="briefcase"
+                iconColor={colors.accent}
+                onPress={() => router.push('/dealer-apply' as Href)}
+              />
+            )}
             <ListRow label="Notifications" icon="bell" iconColor={colors.ink2} onPress={() => router.push('/notifications')} />
           </GroupedList>
 

@@ -58,7 +58,7 @@ apiClient.interceptors.response.use(
 // storage, rotate/consume it) for what's just a wrong password. Excluded here
 // so a failed login only ever rejects with the plain 401, nothing else.
 function isLoginRequest(config: RetryableConfig): boolean {
-  return config.url?.endsWith('/mobile/auth/login') ?? false;
+  return (config.url?.endsWith('/mobile/auth/login') || config.url?.endsWith('/mobile/auth/login-otp')) ?? false;
 }
 
 let refreshPromise: Promise<RefreshResult> | null = null;

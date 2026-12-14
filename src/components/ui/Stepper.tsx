@@ -21,19 +21,20 @@ export interface StepperProps {
 // is 36pt tall; each button is 44pt wide and gets 4pt of vertical hitSlop so
 // the touch target is 44x44.
 export function Stepper({ value, onChange, moq = 1, max, disabled = false, label }: StepperProps) {
-  const canDecrement = !disabled && value - moq >= moq;
-  const canIncrement = !disabled && (max == null || value + moq <= max);
+  const safeMoq = Math.max(1, moq);
+  const canDecrement = !disabled && value - safeMoq >= safeMoq;
+  const canIncrement = !disabled && (max == null || value + safeMoq <= max);
 
   const decrement = () => {
     if (!canDecrement) return;
     HapticService.light();
-    onChange(Math.max(moq, value - moq));
+    onChange(Math.max(safeMoq, value - safeMoq));
   };
 
   const increment = () => {
     if (!canIncrement) return;
     HapticService.light();
-    onChange(max != null ? Math.min(max, value + moq) : value + moq);
+    onChange(max != null ? Math.min(max, value + safeMoq) : value + safeMoq);
   };
 
   return (
