@@ -35,11 +35,12 @@ export function ActiveFilterBar({ tone = 'surface', onChangePress }: ActiveFilte
   const summaryParts = [segmentDef?.label, vehicleTitle, selectedSection?.name].filter(Boolean);
   const summaryText = summaryParts.length > 0 ? summaryParts.join(' • ') : 'All segments · Choose your vehicle';
 
+  const segmentThumbFallback = getSegmentImage(selectedSegment);
   // Prefer selected vehicle model hero photo, else brand logo, else bundled segment photo.
   const thumbSource =
     getImageSource(selectedVehicle?.heroImage) ??
     getImageSource(selectedBrand?.logoUrl) ??
-    getSegmentImage(selectedSegment);
+    segmentThumbFallback;
 
   const onSelectOrChange = () => {
     HapticService.light();
@@ -65,13 +66,14 @@ export function ActiveFilterBar({ tone = 'surface', onChangePress }: ActiveFilte
           <View style={[styles.thumbBox, darkHeader && styles.thumbBoxOnAccent]}>
             <Image
               source={thumbSource}
+              fallbackSource={segmentThumbFallback}
               style={styles.thumbImg}
               contentFit="contain"
               cachePolicy="memory-disk"
             />
             {segmentDef && (
               <View style={styles.miniTag}>
-                <Text style={styles.miniTagText} maxFontSizeMultiplier={1}>
+                <Text style={styles.miniTagText} numberOfLines={1} maxFontSizeMultiplier={1}>
                   {segmentDef.shortTag}
                 </Text>
               </View>
@@ -163,14 +165,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.line,
     padding: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
     overflow: 'hidden',
   },
   thumbBoxOnAccent: {
     borderColor: alpha(colors.white, 0.2),
   },
   thumbImg: {
+    flex: 1,
     width: '100%',
     height: '100%',
   },
@@ -178,10 +179,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 1,
     right: 1,
+    minWidth: 18,
     paddingHorizontal: 3,
     paddingVertical: 1,
     borderRadius: 3,
     backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   miniTagText: {
     ...font(700),

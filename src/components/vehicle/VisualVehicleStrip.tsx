@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { VehicleSegment, VehicleTaxonomyBrand, VehicleTaxonomyModel } from '@/api/types';
@@ -95,17 +96,11 @@ export function VisualBrandStrip({
 
           {brands.map((brand) => {
             const active = selectedBrand?.id === brand.id || selectedBrand?.slug === brand.slug || selectedBrand?.name === brand.name;
-            const logoSource = getImageSource(brand.logoUrl ?? brand.logo);
-            const palette = brandBadgeColors(brand.slug || brand.name);
-            const parts = brand.partCount ?? brand.models.reduce((sum, m) => sum + (m.partCount ?? 0), 0);
-            const metaText =
-              parts > 0
-                ? `${brand.models.length} models · ${parts.toLocaleString('en-IN')}`
-                : `${brand.models.length} ${brand.models.length === 1 ? 'model' : 'models'}`;
-
             return (
-              <Pressable
+              <BrandCardItem
                 key={brand.id}
+                brand={brand}
+                active={active}
                 onPress={() => {
                   HapticService.light();
                   onSelectBrand(
@@ -119,37 +114,76 @@ export function VisualBrandStrip({
                         }
                   );
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={({ pressed }) => [styles.brandCard, active && styles.cardActive, pressed && styles.pressed]}
-              >
-                <View
-                  style={[
-                    styles.brandLogoStage,
-                    !logoSource && { backgroundColor: palette.bg, borderColor: palette.bg },
-                    active && styles.logoStageActiveBorder,
-                  ]}
-                >
-                  {logoSource ? (
-                    <Image source={logoSource} style={styles.brandLogo} contentFit="contain" cachePolicy="memory-disk" />
-                  ) : (
-                    <Text style={[styles.brandMonogram, { color: palette.fg }]} maxFontSizeMultiplier={1.1}>
-                      {brandMonogram(brand.name)}
-                    </Text>
-                  )}
-                </View>
-                <Text style={[styles.brandName, active && styles.textActive]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
-                  {brand.name}
-                </Text>
-                <Text style={[styles.brandMeta, active && styles.metaActive]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
-                  {metaText}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
       )}
     </View>
+  );
+}
+
+function BrandCardItem({
+  brand,
+  active,
+  onPress,
+}: {
+  brand: VehicleTaxonomyBrand;
+  active: boolean;
+  onPress: () => void;
+}) {
+  const logoUrl = brand.logoUrl ?? brand.logo ?? null;
+  const logoSource = getImageSource(logoUrl);
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoUrl]);
+
+  const showImage = Boolean(logoSource && !logoFailed);
+  const palette = brandBadgeColors(brand.slug || brand.name);
+  const parts = brand.partCount ?? brand.models.reduce((sum, m) => sum + (m.partCount ?? 0), 0);
+  const metaText =
+    parts > 0
+      ? `${brand.models.length} models · ${parts.toLocaleString('en-IN')}`
+      : `${brand.models.length} ${brand.models.length === 1 ? 'model' : 'models'}`;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [styles.brandCard, active && styles.cardActive, pressed && styles.pressed]}
+    >
+      <View
+        style={[
+          styles.brandLogoStage,
+          !showImage && styles.brandMonogramStage,
+          !showImage && { backgroundColor: palette.bg, borderColor: palette.bg },
+          active && styles.logoStageActiveBorder,
+        ]}
+      >
+        {showImage ? (
+          <Image
+            source={logoSource}
+            style={styles.brandLogo}
+            contentFit="contain"
+            cachePolicy="memory-disk"
+            onError={() => setLogoFailed(true)}
+          />
+        ) : (
+          <Text style={[styles.brandMonogram, { color: palette.fg }]} maxFontSizeMultiplier={1.1}>
+            {brandMonogram(brand.name)}
+          </Text>
+        )}
+      </View>
+      <Text style={[styles.brandName, active && styles.textActive]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        {brand.name}
+      </Text>
+      <Text style={[styles.brandMeta, active && styles.metaActive]} numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        {metaText}
+      </Text>
+    </Pressable>
   );
 }
 
@@ -212,7 +246,8 @@ export function VisualModelCarousel({
           const active = selectedVehicle?.id === model.id || selectedVehicle?.slug === model.slug;
           const modelSeg = classifyModelSegment(model);
           const photoUrl = model.heroImage ?? model.image;
-          const photoSource = getImageSource(photoUrl) ?? getSegmentImage(modelSeg);
+          const segmentFallback = getSegmentImage(modelSeg);
+          const photoSource = getImageSource(photoUrl) ?? segmentFallback;
           const partCount = model.partCount ?? 0;
           const variantCount = model.variants.length;
           const metaLabel =
@@ -257,6 +292,7 @@ export function VisualModelCarousel({
               <View style={[styles.modelPhotoStage, active && styles.modelPhotoStageActive]}>
                 <Image
                   source={photoSource}
+                  fallbackSource={segmentFallback}
                   style={styles.modelPhoto}
                   contentFit="contain"
                   cachePolicy="memory-disk"
@@ -338,9 +374,11 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.line,
     padding: 6,
+    overflow: 'hidden',
+  },
+  brandMonogramStage: {
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
   logoStageActive: {
     backgroundColor: colors.white,
@@ -350,6 +388,7 @@ const styles = StyleSheet.create({
     borderColor: colors.white,
   },
   brandLogo: {
+    flex: 1,
     width: '100%',
     height: '100%',
   },
@@ -387,13 +426,12 @@ const styles = StyleSheet.create({
     padding: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   modelPhotoStageActive: {
     borderBottomColor: alpha(colors.accent, 0.35),
   },
   modelPhoto: {
+    flex: 1,
     width: '100%',
     height: '100%',
   },

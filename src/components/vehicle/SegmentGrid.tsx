@@ -85,6 +85,8 @@ function SegmentTile({
   onPress: () => void;
 }) {
   const focusRing = useFocusRing();
+  const badgeLabel = seg.id === 'COMMERCIAL' ? 'CV' : seg.shortTag;
+  const segmentPhoto = getSegmentImage(seg.id);
   return (
     <Pressable
       onPress={onPress}
@@ -103,14 +105,15 @@ function SegmentTile({
       {/* Prominent vehicle photo stage right on the outside of the card */}
       <View style={[styles.photoStage, active && styles.photoStageActive]}>
         <Image
-          source={getSegmentImage(seg.id)}
+          source={segmentPhoto}
+          fallbackSource={segmentPhoto}
           style={styles.photo}
           contentFit="contain"
-          cachePolicy="memory-disk"
+          transition={0}
         />
         <View style={[styles.shortPill, active && styles.shortPillActive]}>
-          <Text style={[styles.shortPillText, active && styles.shortPillTextActive]} maxFontSizeMultiplier={1.1}>
-            {seg.shortTag}
+          <Text style={[styles.shortPillText, active && styles.shortPillTextActive]} numberOfLines={1} maxFontSizeMultiplier={1.1}>
+            {badgeLabel}
           </Text>
         </View>
       </View>
@@ -187,8 +190,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     paddingHorizontal: 10,
     paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.line,
   },
@@ -196,6 +197,7 @@ const styles = StyleSheet.create({
     borderBottomColor: alpha(colors.accent, 0.4),
   },
   photo: {
+    flex: 1,
     width: '100%',
     height: '100%',
   },
@@ -203,10 +205,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 7,
     right: 7,
+    minWidth: 30,
     paddingHorizontal: 7,
     paddingVertical: 2,
     borderRadius: radii.pill,
     backgroundColor: colors.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   shortPillActive: {
     backgroundColor: colors.accent,

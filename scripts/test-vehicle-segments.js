@@ -39,10 +39,12 @@ const {
   filterTaxonomyBySegment,
   filterProductsBySegmentAndVehicle,
   resolveBrandSlug,
+  SPECIFIC_SEGMENTS,
   toStorefrontSegmentSlug,
 } = loadTs(path.join(root, 'utils/vehicleSegments.ts'));
 const { VEHICLE_PART_SECTIONS } = loadTs(path.join(root, 'utils/vehicleSections.ts'));
 const { queryKeys } = loadTs(path.join(root, 'api/queryKeys.ts'));
+const { getImageSource, normalizeImageUrl } = loadTs(path.join(root, 'utils/image.ts'));
 const { sortProducts, toServerSortParam } = loadTs(path.join(root, 'utils/sortProducts.ts'));
 
 const taxonomy = [
@@ -158,6 +160,22 @@ const tests = [
       if (sortProducts(items, 'category_asc').map((p) => p.id).join(',') !== '3,2,1') throw new Error('unexpected category_asc order');
       if (sortProducts(items, 'price_asc', 'B2C').map((p) => p.id).join(',') !== '2,3,1') throw new Error('unexpected B2C price_asc order');
       if (sortProducts(items, 'newest').map((p) => p.id).join(',') !== '2,3,1') throw new Error('unexpected newest order');
+    },
+  },
+  {
+    name: 'Image URL normalizer prefixes relative paths and Commercial shortTag is CV',
+    run: () => {
+      if (normalizeImageUrl('/vehicles/foo.webp') !== 'https://motoxplus.com/vehicles/foo.webp') {
+        throw new Error('expected relative path to resolve against https://motoxplus.com');
+      }
+      if (normalizeImageUrl('//cdn.example.com/a.webp') !== 'https://cdn.example.com/a.webp') {
+        throw new Error('expected protocol-relative URL to resolve with https:');
+      }
+      if (normalizeImageUrl('   ') !== undefined) throw new Error('expected whitespace URL to return undefined');
+      const src = getImageSource('/a.png');
+      if (!src || src.uri !== 'https://motoxplus.com/a.png') throw new Error('unexpected getImageSource output');
+      const commercial = SPECIFIC_SEGMENTS.find((s) => s.id === 'COMMERCIAL');
+      if (!commercial || commercial.shortTag !== 'CV') throw new Error('expected COMMERCIAL shortTag to be CV');
     },
   },
 ];

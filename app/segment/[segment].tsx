@@ -485,11 +485,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: colors.white,
     padding: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
     overflow: 'hidden',
   },
-  segmentThumbImg: { width: '100%', height: '100%' },
+  segmentThumbImg: { flex: 1, width: '100%', height: '100%' },
   segmentPillText: {
     ...font(600),
     fontSize: 13,
